@@ -1,0 +1,255 @@
+#!/usr/bin/env python3
+"""Noise Shield — Companion CLI & local web server for acoustic ANC masking.
+
+Usage:
+  noise-shield web [--port 8765] [--no-browser]
+  noise-shield play [--preset blower|mower|rain|cabin|brown|pink|white|voice] [--vol 0.25] [--duration 0]
+  noise-shield presets
+"""
+
+from __future__ import annotations
+
+import argparse
+import functools
+import http.server
+import os
+import shutil
+import signal
+import socketserver
+import subprocess
+import sys
+import threading
+import webbrowser
+from pathlib import Path
+
+VERSION = "1.0.0"
+
+PRESETS: dict[str, dict[str, str]] = {
+    "blower": {
+        "name": "Leaf Blower Shield",
+        "desc": "Brown + pink masking bed boosted across 125–500 Hz throttle bands.",
+        "color": "brown",
+        "filter": (
+            "equalizer=f=63:t=h:w=80:g=2,"
+            "equalizer=f=125:t=q:w=1.1:g=5,"
+            "equalizer=f=250:t=q:w=1.1:g=6,"
+            "equalizer=f=500:t=q:w=1.1:g=4,"
+            "equalizer=f=1000:t=q:w=1.1:g=1,"
+            "lowpass=f=4500,highpass=f=24"
+        ),
+    },
+    "mower": {
+        "name": "2-Stroke / Mower",
+        "desc": "Extra-dark low-end rumble blanket for heavy gas lawn equipment.",
+        "color": "brown",
+        "filter": (
+            "equalizer=f=63:t=h:w=80:g=5,"
+            "equalizer=f=125:t=q:w=1.1:g=7,"
+            "equalizer=f=250:t=q:w=1.1:g=5,"
+            "equalizer=f=500:t=q:w=1.1:g=2,"
+            "lowpass=f=2400,highpass=f=24"
+        ),
+    },
+    "rain": {
+        "name": "Rain Over Blower",
+        "desc": "Pink + warm low-mid bed shaped like steady downpour.",
+        "color": "pink",
+        "filter": (
+            "equalizer=f=125:t=q:w=1.1:g=4,"
+            "equalizer=f=250:t=q:w=1.1:g=4,"
+            "equalizer=f=2000:t=q:w=0.9:g=-2,"
+            "lowpass=f=6500,highpass=f=28"
+        ),
+    },
+    "cabin": {
+        "name": "Jet Cabin ANC+",
+        "desc": "Smooth airplane cabin + box-fan rumble cocoon.",
+        "color": "brown",
+        "filter": (
+            "equalizer=f=125:t=q:w=1.0:g=4,"
+            "equalizer=f=250:t=q:w=1.0:g=3,"
+            "equalizer=f=400:t=q:w=1.0:g=2,"
+            "lowpass=f=1800,highpass=f=26"
+        ),
+    },
+    "brown": {
+        "name": "Pure Brown",
+        "desc": "Calibrated -6 dB/octave brown noise.",
+        "color": "brown",
+        "filter": "highpass=f=24,lowpass=f=10000",
+    },
+    "pink": {
+        "name": "Pure Pink",
+        "desc": "Calibrated -3 dB/octave pink noise.",
+        "color": "pink",
+        "filter": "highpass=f=24,lowpass=f=12000",
+    },
+    "white": {
+        "name": "Soft White",
+        "desc": "Full-spectrum white noise gently rolled off above 10 kHz.",
+        "color": "white",
+        "filter": "highpass=f=24,lowpass=f=10000",
+    },
+    "voice": {
+        "name": "Voice & Office",
+        "desc": "Mid-band pink curtain targeting 250 Hz–2 kHz speech.",
+        "color": "pink",
+        "filter": (
+            "equalizer=f=250:t=q:w=1.1:g=4,"
+            "equalizer=f=500:t=q:w=1.1:g=5,"
+            "equalizer=f=1000:t=q:w=1.1:g=4,"
+            "equalizer=f=2000:t=q:w=1.1:g=3,"
+            "lowpass=f=5500,highpass=f=40"
+        ),
+    },
+}
+
+
+def find_web_root() -> Path:
+    here = Path(__file__).resolve().parent
+    candidates = [
+        here,
+        here.parent / "share" / "noise-shield",
+        Path.home() / ".local" / "share" / "noise-shield",
+    ]
+    for c in candidates:
+        if (c / "index.html").is_file():
+            return c
+    raise FileNotFoundError(
+        "Could not locate index.html alongside noise-shield or in ~/.local/share/noise-shield."
+    )
+
+
+def build_ffplay_command(preset_key: str, vol: float, duration: int = 0) -> list[str]:
+    if preset_key not in PRESETS:
+        raise ValueError(f"Unknown preset '{preset_key}'. Choose from: {', '.join(PRESETS)}")
+    clamped_vol = max(0.01, min(1.0, float(vol)))
+    p = PRESETS[preset_key]
+    # Generate two uncorrelated channels using distinct seeds via amerge
+    filter_complex = (
+        f"anoisesrc=color={p['color']}:amplitude={clamped_vol:.3f}:sample_rate=48000:seed=101"
+        + (f":duration={int(duration)}" if duration > 0 else "")
+        + "[l];"
+        f"anoisesrc=color={p['color']}:amplitude={clamped_vol:.3f}:sample_rate=48000:seed=709"
+        + (f":duration={int(duration)}" if duration > 0 else "")
+        + "[r];"
+        f"[l][r]amerge=inputs=2,{p['filter']},alimiter=limit=0.85:attack=5:release=120[out]"
+    )
+    return [
+        "ffplay",
+        "-nodisp",
+        "-autoexit",
+        "-loglevel",
+        "warning",
+        "-f",
+        "lavfi",
+        "-i",
+        filter_complex,
+    ]
+
+
+class _QuietHandler(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, fmt: str, *args: object) -> None:
+        return
+
+
+class _ReusableTCPServer(socketserver.TCPServer):
+    allow_reuse_address = True
+
+
+def cmd_web(port: int, open_browser: bool) -> int:
+    web_root = find_web_root()
+    handler = functools.partial(_QuietHandler, directory=str(web_root))
+    with _ReusableTCPServer(("127.0.0.1", port), handler) as httpd:
+        actual_port = httpd.server_address[1]
+        url = f"http://127.0.0.1:{actual_port}/"
+        print(f"Noise Shield v{VERSION} serving {web_root / 'index.html'}")
+        print(f"Open in browser: {url}  (Press Ctrl+C to stop)")
+        if open_browser:
+            threading.Timer(0.25, lambda: webbrowser.open(url)).start()
+        try:
+            httpd.serve_forever()
+        except KeyboardInterrupt:
+            print("\nStopped Noise Shield server.")
+    return 0
+
+
+def cmd_play(preset: str, vol: float, duration: int) -> int:
+    if not shutil.which("ffplay"):
+        print(
+            "Error: 'ffplay' (from ffmpeg) was not found in PATH.\n"
+            "Install ffmpeg or run `noise-shield web` to use the zero-dependency browser DSP.",
+            file=sys.stderr,
+        )
+        return 1
+    cmd = build_ffplay_command(preset, vol, duration)
+    info = PRESETS[preset]
+    dur_label = f"{duration}s" if duration > 0 else "continuous"
+    print(f"Noise Shield v{VERSION} — [{preset}] {info['name']} (vol={vol:.2f}, {dur_label})")
+    print("Press Ctrl+C to stop.")
+    proc = subprocess.Popen(cmd)
+
+    def _handle_sig(_sig: int, _frame: object) -> None:
+        proc.terminate()
+
+    signal.signal(signal.SIGINT, _handle_sig)
+    signal.signal(signal.SIGTERM, _handle_sig)
+    rc = proc.wait()
+    return 0 if rc in (0, -2, -15, 130, 255) else rc
+
+
+def cmd_presets() -> int:
+    print(f"Noise Shield v{VERSION} — Available Headless Presets:\n")
+    for key, info in PRESETS.items():
+        print(f"  {key:<8}  {info['name']:<20}  {info['desc']}")
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        prog="noise-shield",
+        description="Acoustic ANC headphone masker & leaf-blower blocker (Web UI + headless PipeWire/ffplay CLI).",
+    )
+    parser.add_argument("--version", action="version", version=f"noise-shield {VERSION}")
+    sub = parser.add_subparsers(dest="command")
+
+    p_web = sub.add_parser("web", help="Serve and open the interactive Noise Shield Web Audio UI locally.")
+    p_web.add_argument("--port", type=int, default=8765, help="Localhost port (default: 8765, 0 for random).")
+    p_web.add_argument("--no-browser", action="store_true", help="Do not auto-open the default browser.")
+
+    p_play = sub.add_parser("play", help="Play headless stereo masking audio directly via ffplay/PipeWire.")
+    p_play.add_argument(
+        "--preset",
+        choices=list(PRESETS.keys()),
+        default="blower",
+        help="Acoustic masking profile (default: blower).",
+    )
+    p_play.add_argument(
+        "--vol",
+        type=float,
+        default=0.22,
+        help="Amplitude 0.01–1.0 (default: 0.22; comfortable for layering under media).",
+    )
+    p_play.add_argument(
+        "--duration",
+        type=int,
+        default=0,
+        help="Optional duration in seconds (default: 0 = run until Ctrl+C).",
+    )
+
+    sub.add_parser("presets", help="List available masking profiles.")
+
+    args = parser.parse_args(argv)
+    if args.command is None or args.command == "web":
+        port = getattr(args, "port", 8765)
+        no_browser = getattr(args, "no_browser", False)
+        return cmd_web(port, not no_browser)
+    if args.command == "play":
+        return cmd_play(args.preset, args.vol, args.duration)
+    if args.command == "presets":
+        return cmd_presets()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

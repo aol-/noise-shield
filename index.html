@@ -1,0 +1,2068 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Noise Shield — Acoustic ANC Masker &amp; Leaf Blower Blocker | YUUP</title>
+<meta name="description" content="Real-time Web Audio acoustic masker engineered to layer over noise-canceling headphones and drown out leaf blowers, mowers, traffic, and office chatter.">
+<meta name="theme-color" content="#04080f">
+<meta name="color-scheme" content="dark">
+<link rel="canonical" href="https://yuup.com/noise-shield/">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://yuup.com/noise-shield/">
+<meta property="og:title" content="Noise Shield — Acoustic ANC Masker | YUUP">
+<meta property="og:description" content="Zero-dependency real-time stereo brown/pink/white noise synthesizer, 8-band leaf-blower masking EQ, procedural rain/fan textures, and optional local room spectrum matcher.">
+<meta property="og:site_name" content="YUUP">
+<meta property="og:image" content="https://yuup.com/icon-512.png">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23050b14'/%3E%3Cpath d='M32 9L52 17v14c0 12.6-8.5 22.8-20 26-11.5-3.2-20-13.4-20-26V17L32 9z' fill='%2300ff88' fill-opacity='.14' stroke='%2300ff88' stroke-width='2.6'/%3E%3Cpath d='M19 34h4l3-9 4 16 4-12 3 5h8' fill='none' stroke='%2300e5ff' stroke-width='2.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<style>
+:root{
+  --bg:#04080f;
+  --bg2:#070e19;
+  --card:rgba(9,17,30,0.84);
+  --card-hi:rgba(13,24,42,0.92);
+  --line:rgba(0,229,255,0.20);
+  --line-hi:rgba(0,255,136,0.48);
+  --g:#00ff88;
+  --c:#00e5ff;
+  --a:#ffb700;
+  --r:#ff5370;
+  --text:#e2f5ee;
+  --dim:#7ea2a6;
+  --mute:#4d6b75;
+  --mono:ui-monospace,"JetBrains Mono","Fira Code","SF Mono",Menlo,Consolas,"DejaVu Sans Mono",monospace;
+  --sans:system-ui,-apple-system,"Segoe UI",Roboto,Inter,sans-serif;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html{background:var(--bg);color:var(--text);color-scheme:dark;-webkit-text-size-adjust:100%}
+body{
+  min-height:100vh;
+  background:
+    radial-gradient(900px 520px at 14% -8%, rgba(0,255,136,0.08), transparent 60%),
+    radial-gradient(820px 520px at 88% 0%, rgba(0,229,255,0.08), transparent 60%),
+    linear-gradient(180deg, #04080f 0%, #060c16 100%);
+  color:var(--text);
+  font:14px/1.5 var(--sans);
+  padding:14px 14px 40px;
+}
+button,input,select{font:inherit;color:inherit}
+a{color:var(--c);text-decoration:none}
+a:hover{text-decoration:underline}
+
+.shell{max-width:1120px;margin:0 auto;display:flex;flex-direction:column;gap:14px}
+
+/* Top HUD */
+.hud{
+  display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;
+  padding:11px 15px;border-radius:10px;
+  background:var(--card);border:1px solid var(--line);
+  box-shadow:0 8px 30px rgba(0,0,0,0.45);
+}
+.brand{display:flex;align-items:center;gap:11px;min-width:0}
+.brand-mark{
+  width:34px;height:34px;border-radius:8px;flex:0 0 auto;
+  display:grid;place-items:center;
+  background:linear-gradient(135deg,rgba(0,255,136,0.16),rgba(0,229,255,0.16));
+  border:1px solid rgba(0,255,136,0.42);
+  box-shadow:0 0 18px rgba(0,255,136,0.18);
+}
+.brand h1{
+  font:800 0.96rem/1.1 var(--mono);letter-spacing:0.16em;color:var(--g);
+  text-transform:uppercase;
+}
+.brand p{font:500 0.72rem/1.3 var(--mono);color:var(--dim);letter-spacing:0.05em;margin-top:2px}
+.hud-right{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.status-pill{
+  display:inline-flex;align-items:center;gap:7px;height:30px;padding:0 11px;border-radius:999px;
+  font:700 0.7rem/1 var(--mono);letter-spacing:0.1em;text-transform:uppercase;
+  background:rgba(4,12,24,0.85);border:1px solid var(--line);color:var(--dim);
+}
+.status-dot{width:8px;height:8px;border-radius:50%;background:var(--mute);transition:all .2s}
+.status-pill.live{border-color:rgba(0,255,136,0.55);color:var(--g);background:rgba(0,255,136,0.08)}
+.status-pill.live .status-dot{background:var(--g);box-shadow:0 0 10px var(--g)}
+.hud-btn{
+  display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 11px;border-radius:7px;
+  font:700 0.69rem/1 var(--mono);letter-spacing:0.09em;text-transform:uppercase;
+  background:rgba(6,15,28,0.8);border:1px solid var(--line);color:var(--c);cursor:pointer;
+  transition:border-color .18s,background .18s,box-shadow .18s,color .18s;
+}
+.hud-btn:hover,.hud-btn:focus-visible{border-color:var(--c);background:rgba(0,229,255,0.11);color:#fff;outline:none;text-decoration:none}
+
+/* Card surface */
+.panel{
+  background:var(--card);border:1px solid var(--line);border-radius:11px;
+  box-shadow:0 10px 34px rgba(0,0,0,0.42);overflow:hidden;
+}
+.panel-hd{
+  display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;
+  padding:9px 14px;border-bottom:1px solid rgba(0,229,255,0.14);
+  background:rgba(4,10,20,0.65);
+  font:700 0.72rem/1.2 var(--mono);letter-spacing:0.13em;text-transform:uppercase;color:var(--dim);
+}
+.panel-hd strong{color:var(--text)}
+.panel-body{padding:14px}
+
+/* Hero Transport + Master */
+.hero-grid{
+  display:grid;
+  grid-template-columns:auto 1fr;
+  gap:16px;align-items:center;
+}
+.power-btn{
+  position:relative;
+  display:flex;align-items:center;justify-content:center;gap:11px;
+  min-width:210px;height:62px;padding:0 22px;border-radius:11px;cursor:pointer;
+  background:linear-gradient(135deg, rgba(0,255,136,0.16), rgba(0,229,255,0.12));
+  border:1.5px solid rgba(0,255,136,0.62);color:var(--g);
+  font:800 0.92rem/1 var(--mono);letter-spacing:0.14em;text-transform:uppercase;
+  box-shadow:0 0 24px rgba(0,255,136,0.14);
+  transition:transform .14s,box-shadow .22s,background .22s,border-color .22s,color .22s;
+}
+.power-btn:hover,.power-btn:focus-visible{
+  box-shadow:0 0 32px rgba(0,255,136,0.34);border-color:var(--g);color:#effff7;outline:none;
+}
+.power-btn:active{transform:scale(0.98)}
+.power-btn.active{
+  background:linear-gradient(135deg, rgba(0,255,136,0.28), rgba(0,229,255,0.22));
+  border-color:var(--g);color:#ffffff;
+  box-shadow:0 0 34px rgba(0,255,136,0.38), inset 0 0 18px rgba(0,255,136,0.18);
+}
+.power-icon{width:22px;height:22px;flex:0 0 auto}
+
+.master-controls{
+  display:grid;
+  grid-template-columns:repeat(3, minmax(0, 1fr)) auto;
+  gap:12px 16px;align-items:end;
+}
+.ctrl{display:flex;flex-direction:column;gap:6px;min-width:0}
+.ctrl-top{display:flex;align-items:center;justify-content:space-between;gap:6px}
+.ctrl-lbl{font:700 0.68rem/1 var(--mono);letter-spacing:0.11em;text-transform:uppercase;color:var(--dim)}
+.ctrl-val{font:700 0.76rem/1 var(--mono);color:var(--c);font-variant-numeric:tabular-nums}
+.ctrl-val.warn{color:var(--a)}
+
+input[type="range"]{
+  -webkit-appearance:none;appearance:none;width:100%;height:26px;background:transparent;cursor:pointer;
+}
+input[type="range"]:focus-visible{outline:1px dashed var(--c);outline-offset:2px;border-radius:4px}
+input[type="range"]::-webkit-slider-runnable-track{
+  height:5px;border-radius:999px;background:rgba(126,162,166,0.26);
+}
+input[type="range"]::-moz-range-track{
+  height:5px;border-radius:999px;background:rgba(126,162,166,0.26);
+}
+input[type="range"]::-webkit-slider-thumb{
+  -webkit-appearance:none;width:16px;height:16px;margin-top:-5.5px;border-radius:50%;
+  background:var(--c);border:2px solid #04080f;box-shadow:0 0 10px rgba(0,229,255,0.65);
+  transition:transform .12s,background .15s;
+}
+input[type="range"]::-moz-range-thumb{
+  width:14px;height:14px;border-radius:50%;
+  background:var(--c);border:2px solid #04080f;box-shadow:0 0 10px rgba(0,229,255,0.65);
+}
+input[type="range"].accent-g::-webkit-slider-thumb{background:var(--g);box-shadow:0 0 12px rgba(0,255,136,0.75)}
+input[type="range"].accent-g::-moz-range-thumb{background:var(--g);box-shadow:0 0 12px rgba(0,255,136,0.75)}
+input[type="range"].accent-a::-webkit-slider-thumb{background:var(--a);box-shadow:0 0 10px rgba(255,183,0,0.65)}
+input[type="range"].accent-a::-moz-range-thumb{background:var(--a);box-shadow:0 0 10px rgba(255,183,0,0.65)}
+
+.timer-wrap{display:flex;align-items:center;gap:6px}
+.sel{
+  height:32px;padding:0 10px;border-radius:7px;cursor:pointer;
+  background:rgba(4,10,20,0.9);border:1px solid var(--line);color:var(--text);
+  font:600 0.74rem/1 var(--mono);
+}
+.sel:focus-visible{border-color:var(--c);outline:none}
+.timer-left{font:700 0.76rem/1 var(--mono);color:var(--a);min-width:56px;text-align:right;font-variant-numeric:tabular-nums}
+
+/* Spectrum visualizer */
+.viz-wrap{position:relative;width:100%;height:190px;background:#03070e;border-radius:8px;border:1px solid rgba(0,229,255,0.16);overflow:hidden}
+#specCanvas{display:block;width:100%;height:100%}
+.viz-overlay-top{
+  position:absolute;top:8px;left:10px;right:10px;
+  display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;
+  pointer-events:none;
+}
+.viz-legend{display:flex;align-items:center;gap:12px;flex-wrap:wrap;font:600 0.66rem/1 var(--mono);color:var(--dim)}
+.lg-item{display:inline-flex;align-items:center;gap:5px}
+.lg-sw{width:10px;height:3px;border-radius:2px}
+.viz-badge{
+  font:700 0.67rem/1 var(--mono);padding:4px 8px;border-radius:5px;
+  background:rgba(4,10,20,0.82);border:1px solid rgba(255,183,0,0.34);color:var(--a);
+  letter-spacing:0.06em;
+}
+.mic-bar{
+  display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;
+  margin-top:10px;padding-top:10px;border-top:1px dashed rgba(0,229,255,0.16);
+}
+.mic-info{font:500 0.76rem/1.4 var(--sans);color:var(--dim);min-width:0;flex:1}
+.mic-info strong{color:var(--text)}
+.mic-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.btn-sm{
+  display:inline-flex;align-items:center;gap:6px;height:31px;padding:0 12px;border-radius:7px;cursor:pointer;
+  background:rgba(6,15,28,0.86);border:1px solid var(--line);color:var(--c);
+  font:700 0.69rem/1 var(--mono);letter-spacing:0.09em;text-transform:uppercase;
+  transition:all .16s;
+}
+.btn-sm:hover:not(:disabled),.btn-sm:focus-visible:not(:disabled){border-color:var(--c);background:rgba(0,229,255,0.12);color:#fff;outline:none}
+.btn-sm:disabled{opacity:0.42;cursor:not-allowed}
+.btn-sm.amber{border-color:rgba(255,183,0,0.52);color:var(--a);background:rgba(255,183,0,0.08)}
+.btn-sm.amber:hover:not(:disabled){border-color:var(--a);background:rgba(255,183,0,0.18);color:#fff}
+.btn-sm.emerald{border-color:rgba(0,255,136,0.55);color:var(--g);background:rgba(0,255,136,0.09)}
+.btn-sm.emerald:hover:not(:disabled){border-color:var(--g);background:rgba(0,255,136,0.2);color:#fff}
+.btn-sm.recording{border-color:var(--r);color:#fff;background:rgba(255,83,112,0.22);box-shadow:0 0 14px rgba(255,83,112,0.3)}
+
+/* Presets Grid */
+.preset-grid{
+  display:grid;
+  grid-template-columns:repeat(4, minmax(0, 1fr));
+  gap:9px;
+}
+.preset-btn{
+  text-align:left;padding:10px 12px;border-radius:8px;cursor:pointer;
+  background:rgba(5,12,24,0.78);border:1px solid rgba(0,229,255,0.16);
+  display:flex;flex-direction:column;gap:3px;
+  transition:border-color .16s,background .16s,box-shadow .16s,transform .12s;
+}
+.preset-btn:hover,.preset-btn:focus-visible{border-color:var(--c);background:rgba(0,229,255,0.08);outline:none}
+.preset-btn:active{transform:scale(0.985)}
+.preset-btn.active{
+  border-color:var(--g);background:rgba(0,255,136,0.10);
+  box-shadow:0 0 18px rgba(0,255,136,0.15);
+}
+.preset-head{display:flex;align-items:center;justify-content:space-between;gap:6px}
+.preset-name{font:700 0.8rem/1.2 var(--mono);color:var(--text)}
+.preset-btn.active .preset-name{color:var(--g)}
+.preset-key{font:700 0.64rem/1 var(--mono);color:var(--mute);padding:2px 5px;border-radius:4px;border:1px solid rgba(126,162,166,0.25)}
+.preset-desc{font-size:0.74rem;line-height:1.3;color:var(--dim)}
+
+/* Two-column Mixer + EQ */
+.main-split{
+  display:grid;
+  grid-template-columns:minmax(0, 1fr) minmax(0, 1.15fr);
+  gap:14px;
+}
+.layer-group-title{
+  font:700 0.67rem/1 var(--mono);letter-spacing:0.12em;text-transform:uppercase;color:var(--a);
+  margin:2px 0 10px;
+}
+.layer-group-title.spaced{margin-top:16px;padding-top:12px;border-top:1px dashed rgba(0,229,255,0.15)}
+.layer-list{display:flex;flex-direction:column;gap:10px}
+.layer-row{display:flex;flex-direction:column;gap:3px}
+.layer-meta{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+.layer-name{font:700 0.78rem/1.2 var(--mono);color:var(--text)}
+.layer-sub{font-size:0.72rem;color:var(--dim);margin-left:6px;font-family:var(--sans);font-weight:400}
+.layer-pct{font:700 0.75rem/1 var(--mono);color:var(--c);min-width:36px;text-align:right;font-variant-numeric:tabular-nums}
+
+/* 8-Band Console EQ */
+.eq-grid{
+  display:grid;
+  grid-template-columns:repeat(8, minmax(0, 1fr));
+  gap:8px;
+  padding:8px 4px 4px;
+}
+.eq-band{
+  display:flex;flex-direction:column;align-items:center;gap:6px;
+  padding:8px 3px;border-radius:8px;
+  background:rgba(4,10,20,0.55);border:1px solid rgba(0,229,255,0.11);
+}
+.eq-band.blower-zone{
+  background:rgba(255,183,0,0.06);
+  border-color:rgba(255,183,0,0.26);
+}
+.eq-db{font:700 0.69rem/1 var(--mono);color:var(--c);font-variant-numeric:tabular-nums;min-height:14px}
+.eq-band.blower-zone .eq-db{color:var(--a)}
+.eq-slider-slot{
+  height:144px;width:30px;display:flex;align-items:center;justify-content:center;position:relative;
+}
+.eq-slider-slot::before{
+  content:"";position:absolute;left:4px;right:4px;top:50%;height:1px;background:rgba(126,162,166,0.35);pointer-events:none;
+}
+.eq-slider{
+  width:136px !important;height:26px !important;
+  transform:rotate(-90deg);
+}
+.eq-freq{font:700 0.72rem/1 var(--mono);color:var(--text)}
+.eq-tag{font:600 0.58rem/1.15 var(--mono);color:var(--dim);text-align:center;text-transform:uppercase;letter-spacing:0.03em}
+.eq-band.blower-zone .eq-tag{color:var(--a)}
+.eq-foot{
+  display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;
+  margin-top:10px;padding-top:10px;border-top:1px dashed rgba(0,229,255,0.14);
+  font-size:0.74rem;color:var(--dim);
+}
+
+/* Custom mixes */
+.saved-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.saved-input{
+  height:31px;padding:0 10px;border-radius:7px;width:190px;max-width:100%;
+  background:rgba(4,10,20,0.9);border:1px solid var(--line);color:var(--text);font-size:0.8rem;
+}
+.saved-input:focus{border-color:var(--g);outline:none}
+.saved-chips{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin-top:10px}
+.chip{
+  display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 9px;border-radius:999px;
+  background:rgba(0,229,255,0.08);border:1px solid rgba(0,229,255,0.28);
+  font:600 0.72rem/1 var(--mono);color:var(--text);
+}
+.chip button{background:none;border:0;cursor:pointer;color:inherit;padding:0 2px}
+.chip .chip-del{color:var(--dim);font-size:0.85rem;margin-left:2px}
+.chip .chip-del:hover{color:var(--r)}
+
+/* Health & Ventilation Briefing */
+.briefing-grid{
+  display:grid;grid-template-columns:repeat(3, minmax(0, 1fr));gap:14px;
+}
+.brief-card{
+  background:rgba(4,10,20,0.68);border:1px solid rgba(0,229,255,0.14);border-radius:9px;
+  padding:13px 14px;display:flex;flex-direction:column;gap:8px;
+}
+.brief-card.danger{border-color:rgba(255,83,112,0.34);background:rgba(255,83,112,0.04)}
+.brief-card.warn{border-color:rgba(255,183,0,0.34);background:rgba(255,183,0,0.04)}
+.brief-card.vent{border-color:rgba(0,255,136,0.30);background:rgba(0,255,136,0.04)}
+.brief-tag{
+  display:inline-flex;align-self:flex-start;padding:3px 7px;border-radius:4px;
+  font:700 0.62rem/1 var(--mono);letter-spacing:0.11em;text-transform:uppercase;
+}
+.brief-card.danger .brief-tag{background:rgba(255,83,112,0.16);color:#ff8097;border:1px solid rgba(255,83,112,0.36)}
+.brief-card.warn .brief-tag{background:rgba(255,183,0,0.15);color:var(--a);border:1px solid rgba(255,183,0,0.36)}
+.brief-card.vent .brief-tag{background:rgba(0,255,136,0.14);color:var(--g);border:1px solid rgba(0,255,136,0.34)}
+.brief-card h3{font:700 0.88rem/1.3 var(--sans);color:var(--text)}
+.brief-card p{font-size:0.8rem;line-height:1.5;color:var(--dim)}
+.brief-list{list-style:none;display:flex;flex-direction:column;gap:6px;margin-top:2px}
+.brief-list li{
+  font-size:0.78rem;line-height:1.45;color:var(--dim);
+  padding-left:12px;position:relative;
+}
+.brief-list li::before{
+  content:"▸";position:absolute;left:0;color:var(--c);font-size:0.74rem;
+}
+.brief-list li strong{color:var(--text)}
+.brief-callout{
+  margin-top:12px;padding:11px 13px;border-radius:8px;
+  background:rgba(0,229,255,0.06);border:1px solid rgba(0,229,255,0.22);
+  font-size:0.8rem;line-height:1.5;color:var(--text);
+}
+.brief-callout strong{color:var(--g)}
+
+/* Tips collapsible */
+details.tips{
+  background:var(--card);border:1px solid var(--line);border-radius:11px;overflow:hidden;
+}
+details.tips summary{
+  list-style:none;cursor:pointer;padding:11px 14px;
+  display:flex;align-items:center;justify-content:space-between;gap:10px;
+  font:700 0.72rem/1.2 var(--mono);letter-spacing:0.12em;text-transform:uppercase;color:var(--c);
+  background:rgba(4,10,20,0.65);
+}
+details.tips summary::-webkit-details-marker{display:none}
+.tips-grid{
+  display:grid;grid-template-columns:repeat(3, minmax(0, 1fr));gap:14px;padding:14px;
+  border-top:1px solid rgba(0,229,255,0.14);
+}
+.tip-box h3{font:700 0.78rem/1.3 var(--mono);color:var(--g);margin-bottom:5px;text-transform:uppercase;letter-spacing:0.06em}
+.tip-box p{font-size:0.8rem;line-height:1.5;color:var(--dim)}
+.tip-box code{font-family:var(--mono);color:var(--c);font-size:0.76rem}
+
+.footer{
+  display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;
+  padding:4px 2px;font:600 0.68rem/1.4 var(--mono);color:var(--mute);letter-spacing:0.08em;
+}
+.toast{
+  position:fixed;left:50%;bottom:20px;transform:translateX(-50%) translateY(18px);
+  padding:9px 15px;border-radius:8px;z-index:50;
+  background:rgba(5,16,28,0.96);border:1px solid var(--g);color:var(--g);
+  font:700 0.75rem/1.2 var(--mono);letter-spacing:0.06em;
+  box-shadow:0 10px 30px rgba(0,0,0,0.6);
+  opacity:0;pointer-events:none;transition:opacity .2s,transform .2s;
+}
+.toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+
+@media (max-width: 920px){
+  .hero-grid{grid-template-columns:1fr}
+  .power-btn{width:100%}
+  .master-controls{grid-template-columns:repeat(2, minmax(0, 1fr))}
+  .preset-grid{grid-template-columns:repeat(2, minmax(0, 1fr))}
+  .main-split{grid-template-columns:1fr}
+  .briefing-grid{grid-template-columns:1fr}
+  .tips-grid{grid-template-columns:1fr}
+}
+@media (max-width: 560px){
+  body{padding:10px 10px 32px}
+  .master-controls{grid-template-columns:1fr}
+  .eq-grid{grid-template-columns:repeat(4, minmax(0, 1fr))}
+  .eq-slider-slot{height:118px}
+  .eq-slider{width:110px !important}
+  .viz-wrap{height:155px}
+}
+</style>
+</head>
+<body>
+<div class="shell">
+
+  <!-- Top HUD -->
+  <header class="hud">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#00ff88" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 2L20 5.5v6.2c0 5.3-3.4 9.6-8 11.3-4.6-1.7-8-6-8-11.3V5.5L12 2z"/>
+          <path d="M7.5 13h2l1.5-3.8 2 6.8 1.8-4.8 1.2 1.8h2" stroke="#00e5ff"/>
+        </svg>
+      </div>
+      <div>
+        <h1>NOISE SHIELD</h1>
+        <p>REAL-TIME ANC HEADPHONE MASKER // LEAF BLOWER BLOCKER</p>
+      </div>
+    </div>
+    <div class="hud-right">
+      <div class="status-pill" id="statusPill" role="status" aria-live="polite">
+        <span class="status-dot"></span>
+        <span id="statusText">STANDBY</span>
+      </div>
+      <button type="button" class="hud-btn" id="shareBtn" title="Copy direct link with your exact mix and EQ">&#128279; SHARE MIX</button>
+      <a class="hud-btn" href="https://labs.yuup.com/" target="_blank" rel="noopener">LABS</a>
+      <a class="hud-btn" href="https://yuup.com/" rel="noopener">YUUP.COM</a>
+    </div>
+  </header>
+
+  <!-- Hero Transport & Master -->
+  <section class="panel" aria-label="Shield power and master controls">
+    <div class="panel-body">
+      <div class="hero-grid">
+        <button type="button" class="power-btn" id="powerBtn" aria-pressed="false">
+          <svg class="power-icon" id="powerIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polygon points="6,4 20,12 6,20"/>
+          </svg>
+          <span id="powerLabel">ENGAGE SHIELD</span>
+        </button>
+
+        <div class="master-controls">
+          <div class="ctrl">
+            <div class="ctrl-top">
+              <label class="ctrl-lbl" for="masterVol">Master Output</label>
+              <span class="ctrl-val" id="masterVolVal">58%</span>
+            </div>
+            <input id="masterVol" class="accent-g" type="range" min="0" max="100" value="58" aria-label="Master output volume">
+          </div>
+
+          <div class="ctrl">
+            <div class="ctrl-top">
+              <label class="ctrl-lbl" for="stereoWidth">Stereo Cocoon</label>
+              <span class="ctrl-val" id="stereoWidthVal">85%</span>
+            </div>
+            <input id="stereoWidth" type="range" min="0" max="100" value="85" aria-label="Stereo width">
+          </div>
+
+          <div class="ctrl">
+            <div class="ctrl-top">
+              <label class="ctrl-lbl" for="swellDepth">Anti-Rev Swell</label>
+              <span class="ctrl-val" id="swellDepthVal">16%</span>
+            </div>
+            <input id="swellDepth" class="accent-a" type="range" min="0" max="40" value="16" aria-label="Organic anti-rev modulation depth">
+          </div>
+
+          <div class="ctrl">
+            <div class="ctrl-top">
+              <label class="ctrl-lbl" for="timerSelect">Timer</label>
+              <span class="timer-left" id="timerLeft">&infin; ALL DAY</span>
+            </div>
+            <div class="timer-wrap">
+              <select id="timerSelect" class="sel" aria-label="Auto fade-out timer">
+                <option value="0" selected>All Day (&infin;)</option>
+                <option value="30">30 min</option>
+                <option value="60">1 hour</option>
+                <option value="120">2 hours</option>
+                <option value="240">4 hours</option>
+                <option value="480">8 hours</option>
+              </select>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Live Spectrum + Optional Room Sniffer -->
+  <section class="panel" aria-label="Acoustic spectrum visualizer and room matcher">
+    <div class="panel-hd">
+      <span><strong>ACOUSTIC MASKING SPECTRUM</strong> // 25 HZ &ndash; 16 KHZ LOG</span>
+      <span id="presetBadge">PRESET: LEAF BLOWER SHIELD</span>
+    </div>
+    <div class="panel-body">
+      <div class="viz-wrap">
+        <canvas id="specCanvas" aria-label="Real-time audio frequency spectrum"></canvas>
+        <div class="viz-overlay-top">
+          <div class="viz-legend">
+            <span class="lg-item"><span class="lg-sw" style="background:#00ff88"></span>MASKING OUTPUT</span>
+            <span class="lg-item"><span class="lg-sw" style="background:#00e5ff"></span>EQ CURVE</span>
+            <span class="lg-item"><span class="lg-sw" style="background:rgba(255,183,0,0.7)"></span>LEAF BLOWER ZONE (80&ndash;600 HZ)</span>
+            <span class="lg-item" id="micLegend" style="display:none"><span class="lg-sw" style="background:#ff5370"></span>LIVE ROOM MIC</span>
+          </div>
+          <span class="viz-badge" id="peakBadge">TARGET: 80&ndash;600 HZ BLOWER BAND</span>
+        </div>
+      </div>
+
+      <div class="mic-bar">
+        <div class="mic-info" id="micInfo">
+          <strong>Optional Room Sniffer:</strong> Measure the actual leaf blower / drone outside via your mic (100% local in-browser FFT, never recorded or uploaded) and auto-sculpt the EQ to cover it.
+        </div>
+        <div class="mic-actions">
+          <button type="button" class="btn-sm amber" id="micToggleBtn">&#127908; MEASURE ROOM (MIC)</button>
+          <button type="button" class="btn-sm emerald" id="micMatchBtn" disabled>&#9889; MATCH EQ TO ROOM</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- One-Click Presets -->
+  <section class="panel" aria-label="Masking presets">
+    <div class="panel-hd">
+      <span><strong>ONE-CLICK PROFILES</strong> // KEYS 1&ndash;8</span>
+      <span>SPACE: PLAY/PAUSE &bull; M: MUTE &bull; &uarr;/&darr;: VOLUME</span>
+    </div>
+    <div class="panel-body">
+      <div class="preset-grid" id="presetGrid"></div>
+    </div>
+  </section>
+
+  <!-- Mixer + 8-Band EQ -->
+  <div class="main-split">
+    <!-- Left: Colored Noise & Organic Texture Layers -->
+    <section class="panel" aria-label="Noise and texture layers">
+      <div class="panel-hd">
+        <span><strong>SYNTHESIS LAYERS</strong> // UNCORRELATED STEREO</span>
+        <button type="button" class="btn-sm" id="zeroLayersBtn" style="height:24px;padding:0 8px;font-size:0.63rem">RESET MIX</button>
+      </div>
+      <div class="panel-body">
+        <div class="layer-group-title">Calibrated Noise Colors</div>
+        <div class="layer-list" id="noiseLayers"></div>
+
+        <div class="layer-group-title spaced">Organic Anti-Rev Textures (100% Procedural)</div>
+        <div class="layer-list" id="textureLayers"></div>
+      </div>
+    </section>
+
+    <!-- Right: 8-Band Sculptor EQ + Saved Mixes -->
+    <section class="panel" aria-label="8-band acoustic masking equalizer">
+      <div class="panel-hd">
+        <span><strong>8-BAND MASKING SCULPTOR</strong> // DOUBLE-CLICK SLIDER TO ZERO</span>
+        <button type="button" class="btn-sm" id="flatEqBtn" style="height:24px;padding:0 8px;font-size:0.63rem">FLATTEN EQ</button>
+      </div>
+      <div class="panel-body">
+        <div class="eq-grid" id="eqGrid"></div>
+        <div class="eq-foot">
+          <span>Highlighted <strong style="color:var(--a)">amber bands (125&ndash;500 Hz)</strong> target 2-stroke leaf-blower idle, throttle revving, and exhaust buzz.</span>
+        </div>
+
+        <div class="layer-group-title spaced">Save Custom Mix (Local Browser Storage)</div>
+        <div class="saved-row">
+          <input id="saveNameInput" class="saved-input" type="text" maxlength="32" placeholder="e.g. Open Window Noon">
+          <button type="button" class="btn-sm emerald" id="saveMixBtn">+ SAVE MIX</button>
+        </div>
+        <div class="saved-chips" id="savedChips"></div>
+      </div>
+    </section>
+  </div>
+
+  <!-- Health, Air Quality & Open-Window Ventilation Briefing -->
+  <section class="panel" aria-label="Health impact of leaf blower fumes, low-frequency drone, and indoor ventilation">
+    <div class="panel-hd">
+      <span><strong>HEALTH &amp; VENTILATION BRIEFING</strong> // FUMES, WFH DRONE &amp; INDOOR CO<sub>2</sub></span>
+      <span>WHY OPEN-WINDOW AIR QUALITY MATTERS</span>
+    </div>
+    <div class="panel-body">
+      <div class="briefing-grid">
+        <article class="brief-card danger">
+          <span class="brief-tag">AIR QUALITY // FUMES INDOORS</span>
+          <h3>Smelling Outdoor Leaf Blower Exhaust Inside</h3>
+          <p>If you can smell two-stroke exhaust indoors, combustion gases and fine particulates are already infiltrating through open windows, window seals, and HVAC intakes.</p>
+          <ul class="brief-list">
+            <li><strong>Toxic 2-Stroke Exhaust:</strong> Unburned fuel-oil mix emits <strong>benzene, 1,3-butadiene, formaldehyde, carbon monoxide (CO), NO<sub>x</sub>, VOCs, and PM<sub>2.5</sub></strong>.</li>
+            <li><strong>Resuspended Debris:</strong> 150&ndash;200+ mph air jets aerosolize <strong>road dust, mold spores, pollen, pesticides, tire wear, and heavy metals</strong> straight toward nearby windows.</li>
+            <li><strong>Physiological &amp; Psychological Load:</strong> Triggers headaches, throat/eye irritation, nausea, airway &amp; vascular inflammation, and a constant threat-alert stress response.</li>
+          </ul>
+        </article>
+
+        <article class="brief-card warn">
+          <span class="brief-tag">ACOUSTICS // WORK FROM HOME</span>
+          <h3>All-Day Low-Frequency Drone &amp; Revving</h3>
+          <p>Gas leaf blowers concentrate acoustic energy in <strong>80&ndash;250 Hz</strong> low-frequency waves that travel hundreds of feet and penetrate windows and walls effortlessly.</p>
+          <ul class="brief-list">
+            <li><strong>Zero Habituation:</strong> Constant throttle revving repeatedly trips the brain&rsquo;s orienting reflex, preventing you from tuning it out like steady rain or traffic.</li>
+            <li><strong>Physiological Stress:</strong> Sustained inescapable noise raises <strong>cortisol, adrenaline, heart rate, and blood pressure</strong> while keeping the nervous system in low-grade fight-or-flight.</li>
+            <li><strong>WFH Cognitive Toll:</strong> Fragments deep focus, degrades working memory, accelerates mental fatigue, and compounds irritability over an 8-hour workday.</li>
+          </ul>
+        </article>
+
+        <article class="brief-card vent">
+          <span class="brief-tag">VENTILATION // GAS STOVE &amp; CO<sub>2</sub></span>
+          <h3>Don&rsquo;t Endure High CO<sub>2</sub> or Gas Stove Fumes</h3>
+          <p>Sealing windows shut all day to escape blowers creates a dangerous indoor trade-off&mdash;especially whenever anyone is cooking or running a gas stove.</p>
+          <ul class="brief-list">
+            <li><strong>Gas Stove Emissions:</strong> Active gas burners rapidly release <strong>CO<sub>2</sub>, nitrogen dioxide (NO<sub>2</sub>), carbon monoxide, formaldehyde, and cooking PM<sub>2.5</sub></strong>.</li>
+            <li><strong>CO<sub>2</sub> Cognitive Drop:</strong> Even without combustion, closed rooms easily climb past <strong>1,000&ndash;2,000+ ppm CO<sub>2</sub></strong>, causing sluggishness, headaches, and measurably impaired decision-making.</li>
+            <li><strong>Ventilate Safely:</strong> Keep a window cracked for cross-ventilation (and run an externally vented range hood) when cooking&mdash;pair with a HEPA + carbon purifier if outdoor fumes drift in.</li>
+          </ul>
+        </article>
+      </div>
+      <div class="brief-callout">
+        <strong>The WFH Catch-22:</strong> You should never have to endure stagnant high-CO<sub>2</sub> air or trapped gas-stove emissions with the windows shut, nor should an open window ruin your concentration. Ventilate on the leeward/quiet side when fumes pass, run HEPA + activated-carbon filtration if available, and layer calibrated brown/pink masking noise over your ANC headphones so fresh air stays livable.
+      </div>
+    </div>
+  </section>
+
+  <!-- Collapsible Headphone & ANC Guide -->
+  <details class="tips">
+    <summary>
+      <span>&#9432; HOW TO LAYER THIS OVER ANC HEADPHONES &amp; SPOTIFY / YOUTUBE</span>
+      <span>CLICK TO EXPAND</span>
+    </summary>
+    <div class="tips-grid">
+      <div class="tip-box">
+        <h3>Why Brown + 125&ndash;500 Hz Works</h3>
+        <p>ANC cancels steady low rumble, but leaf blowers constantly rev throttle up and down across <code>80&ndash;600 Hz</code>. Layering deep brown + pink noise with a subtle rain/fan swell masks those pitch jumps so your brain stops resetting its alert reflex.</p>
+      </div>
+      <div class="tip-box">
+        <h3>Mix Under Music, Video &amp; Calls</h3>
+        <p>Keep this tab running at <code>35&ndash;60%</code> master volume while playing Spotify, YouTube, or podcasts. On Linux (PipeWire/PulseAudio) you can also balance browser volume independently, or use the companion <code>noise-shield</code> CLI headless.</p>
+      </div>
+      <div class="tip-box">
+        <h3>Headphone Fit &amp; Controls</h3>
+        <p>Keep ANC set to manual maximum (not Adaptive/Wind mode) and check ear-cup seal around glasses arms. Hardware headphone Play/Pause buttons and lock-screen media controls work automatically via Media Session.</p>
+      </div>
+    </div>
+  </details>
+
+  <footer class="footer">
+    <span>NOISE SHIELD v1.0.0 &bull; 100% LOCAL WEB AUDIO DSP &bull; ZERO TRACKING / ZERO EXTERNAL ASSETS</span>
+    <span><a href="https://github.com/aol-/noise-shield" target="_blank" rel="noopener">GITHUB SOURCE</a> &bull; GPL-3.0-OR-LATER</span>
+  </footer>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+(() => {
+  'use strict';
+
+  const EQ_BANDS = [
+    { freq: 63,   label: '63 Hz',  tag: 'Sub Drone',    type: 'lowshelf',  q: 0.8, blower: false },
+    { freq: 125,  label: '125 Hz', tag: 'Blower Idle',  type: 'peaking',   q: 1.1, blower: true  },
+    { freq: 250,  label: '250 Hz', tag: 'Throttle',     type: 'peaking',   q: 1.1, blower: true  },
+    { freq: 500,  label: '500 Hz', tag: '2-Stroke',     type: 'peaking',   q: 1.1, blower: true  },
+    { freq: 1000, label: '1 kHz',  tag: 'Whine',        type: 'peaking',   q: 1.1, blower: false },
+    { freq: 2000, label: '2 kHz',  tag: 'Speech',       type: 'peaking',   q: 1.1, blower: false },
+    { freq: 4000, label: '4 kHz',  tag: 'Air Rush',     type: 'peaking',   q: 1.1, blower: false },
+    { freq: 8000, label: '8 kHz',  tag: 'High Air',     type: 'highshelf', q: 0.8, blower: false }
+  ];
+
+  const LAYER_DEFS = [
+    { id: 'sub',   group: 'noise',   name: 'Sub Rumble',  sub: '35–160 Hz deep engine-thrum floor' },
+    { id: 'brown', group: 'noise',   name: 'Brown Noise', sub: '-6 dB/oct warm waterfall & rumble' },
+    { id: 'pink',  group: 'noise',   name: 'Pink Noise',  sub: '-3 dB/oct balanced rev-masking bed' },
+    { id: 'white', group: 'noise',   name: 'Soft White',  sub: '0 dB/oct top-smoothed air hiss' },
+    { id: 'rain',  group: 'texture', name: 'Storm Rain',  sub: 'Procedural rain sheet + soft drops' },
+    { id: 'fan',   group: 'texture', name: 'Box Fan',     sub: 'Warm airflow & cabin resonance' },
+    { id: 'wind',  group: 'texture', name: 'Wind Swell',  sub: 'Slow organic breeze to hide revs' }
+  ];
+
+  const PRESETS = [
+    {
+      id: 'blower',
+      name: 'Leaf Blower Shield',
+      desc: 'Heavy brown+pink blanket tuned directly over 125–500 Hz throttle revs.',
+      layers: { sub: 48, brown: 84, pink: 52, white: 8, rain: 22, fan: 32, wind: 14 },
+      eq: [2, 5, 6, 4, 1, -2, -4, -6],
+      width: 85, swell: 16
+    },
+    {
+      id: 'mower',
+      name: '2-Stroke / Mower',
+      desc: 'Extra-dark low-end rumble blanket for heavy gas lawn equipment.',
+      layers: { sub: 72, brown: 92, pink: 34, white: 0, rain: 10, fan: 40, wind: 12 },
+      eq: [5, 7, 5, 2, -2, -5, -7, -9],
+      width: 80, swell: 14
+    },
+    {
+      id: 'rain_blower',
+      name: 'Rain Over Blower',
+      desc: 'Deep brown foundation underneath steady downpour to camouflage revving.',
+      layers: { sub: 35, brown: 66, pink: 26, white: 6, rain: 86, fan: 18, wind: 28 },
+      eq: [1, 4, 4, 2, 0, -1, 1, -2],
+      width: 95, swell: 22
+    },
+    {
+      id: 'cabin',
+      name: 'Jet Cabin ANC+',
+      desc: 'Smooth widebody airplane cabin + box fan cocoon for all-day focus.',
+      layers: { sub: 45, brown: 76, pink: 42, white: 6, rain: 0, fan: 74, wind: 8 },
+      eq: [3, 4, 3, 1, -2, -4, -5, -7],
+      width: 78, swell: 8
+    },
+    {
+      id: 'brown',
+      name: 'Pure Brown',
+      desc: 'Calibrated -6 dB/octave stereo brown noise with flat EQ.',
+      layers: { sub: 0, brown: 95, pink: 0, white: 0, rain: 0, fan: 0, wind: 0 },
+      eq: [0, 0, 0, 0, 0, 0, 0, 0],
+      width: 85, swell: 0
+    },
+    {
+      id: 'pink',
+      name: 'Pure Pink',
+      desc: 'Calibrated -3 dB/octave equal-energy-per-octave stereo pink noise.',
+      layers: { sub: 0, brown: 0, pink: 90, white: 0, rain: 0, fan: 0, wind: 0 },
+      eq: [0, 0, 0, 0, 0, 0, 0, 0],
+      width: 85, swell: 0
+    },
+    {
+      id: 'white',
+      name: 'Soft White',
+      desc: 'Full-spectrum stereo white noise gently rolled off above 10 kHz.',
+      layers: { sub: 0, brown: 0, pink: 0, white: 82, rain: 0, fan: 0, wind: 0 },
+      eq: [0, 0, 0, 0, 0, 0, 0, -2],
+      width: 85, swell: 0
+    },
+    {
+      id: 'voice',
+      name: 'Voice & Office',
+      desc: 'Mid-frequency pink/brown curtain targeting 250 Hz–2 kHz speech.',
+      layers: { sub: 18, brown: 54, pink: 84, white: 22, rain: 16, fan: 25, wind: 0 },
+      eq: [-2, 1, 4, 5, 4, 3, -1, -4],
+      width: 82, swell: 6
+    }
+  ];
+
+  const STORAGE_KEY = 'noise_shield_v1_state';
+  const SAVED_KEY   = 'noise_shield_v1_saved';
+
+  const state = {
+    playing: false,
+    muted: false,
+    presetId: 'blower',
+    master: 58,
+    width: 85,
+    swell: 16,
+    layers: { ...PRESETS[0].layers },
+    eq: [...PRESETS[0].eq],
+    timerMinutes: 0,
+    timerEndsAt: 0
+  };
+
+  // Audio graph references
+  let ctx = null;
+  let nodes = null;
+  let keepaliveAudio = null;
+  let timerInterval = null;
+  let fadingOut = false;
+
+  // Mic room sniffer state
+  let micStream = null;
+  let micSource = null;
+  let micAnalyser = null;
+  let micData = null;
+  let micActive = false;
+  let micBandAccum = new Float32Array(EQ_BANDS.length);
+  let micBandFrames = 0;
+  let lastMicPeakHz = 0;
+
+  // DOM refs
+  const powerBtn      = document.getElementById('powerBtn');
+  const powerLabel    = document.getElementById('powerLabel');
+  const powerIcon     = document.getElementById('powerIcon');
+  const statusPill    = document.getElementById('statusPill');
+  const statusText    = document.getElementById('statusText');
+  const masterVol     = document.getElementById('masterVol');
+  const masterVolVal  = document.getElementById('masterVolVal');
+  const stereoWidth   = document.getElementById('stereoWidth');
+  const stereoWidthVal= document.getElementById('stereoWidthVal');
+  const swellDepth    = document.getElementById('swellDepth');
+  const swellDepthVal = document.getElementById('swellDepthVal');
+  const timerSelect   = document.getElementById('timerSelect');
+  const timerLeft     = document.getElementById('timerLeft');
+  const presetGrid    = document.getElementById('presetGrid');
+  const presetBadge   = document.getElementById('presetBadge');
+  const noiseLayersEl = document.getElementById('noiseLayers');
+  const texLayersEl   = document.getElementById('textureLayers');
+  const eqGridEl      = document.getElementById('eqGrid');
+  const specCanvas    = document.getElementById('specCanvas');
+  const peakBadge     = document.getElementById('peakBadge');
+  const micToggleBtn  = document.getElementById('micToggleBtn');
+  const micMatchBtn   = document.getElementById('micMatchBtn');
+  const micInfo       = document.getElementById('micInfo');
+  const micLegend     = document.getElementById('micLegend');
+  const shareBtn      = document.getElementById('shareBtn');
+  const flatEqBtn     = document.getElementById('flatEqBtn');
+  const zeroLayersBtn = document.getElementById('zeroLayersBtn');
+  const saveNameInput = document.getElementById('saveNameInput');
+  const saveMixBtn    = document.getElementById('saveMixBtn');
+  const savedChips    = document.getElementById('savedChips');
+  const toastEl       = document.getElementById('toast');
+
+  const layerSliders = {};
+  const layerPcts    = {};
+  const eqSliders    = [];
+  const eqReadouts   = [];
+
+  let toastTimer = null;
+  function showToast(msg) {
+    toastEl.textContent = msg;
+    toastEl.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2400);
+  }
+
+  // Perceptual volume curve (cubic-blended so 0-100% feels natural in headphones)
+  function volCurve(pct) {
+    if (pct <= 0) return 0;
+    const x = Math.min(1, Math.max(0, pct / 100));
+    return (0.28 * x + 0.72 * x * x) * 0.92;
+  }
+
+  function layerGain(id, pct) {
+    const x = Math.min(1, Math.max(0, pct / 100));
+    const shaped = x * x * 0.7 + x * 0.3;
+    const scale = {
+      sub:   0.78,
+      brown: 0.76,
+      pink:  0.58,
+      white: 0.36,
+      rain:  0.65,
+      fan:   0.72,
+      wind:  0.62
+    }[id] || 0.6;
+    return shaped * scale;
+  }
+
+  // Generate silent WAV blob URL for iOS background playback & Media Session lock-screen support
+  function createSilentAudioElement() {
+    const sampleRate = 8000;
+    const numSamples = 4000; // 0.5 sec
+    const buf = new ArrayBuffer(44 + numSamples * 2);
+    const v = new DataView(buf);
+    const str = (off, s) => { for (let i = 0; i < s.length; i++) v.setUint8(off + i, s.charCodeAt(i)); };
+    str(0, 'RIFF');
+    v.setUint32(4, 36 + numSamples * 2, true);
+    str(8, 'WAVE');
+    str(12, 'fmt ');
+    v.setUint32(16, 16, true);
+    v.setUint16(20, 1, true);
+    v.setUint16(22, 1, true);
+    v.setUint32(24, sampleRate, true);
+    v.setUint32(28, sampleRate * 2, true);
+    v.setUint16(32, 2, true);
+    v.setUint16(34, 16, true);
+    str(36, 'data');
+    v.setUint32(40, numSamples * 2, true);
+    const blob = new Blob([buf], { type: 'audio/wav' });
+    const el = document.createElement('audio');
+    el.src = URL.createObjectURL(blob);
+    el.loop = true;
+    el.playsInline = true;
+    el.setAttribute('aria-hidden', 'true');
+    el.style.display = 'none';
+    document.body.appendChild(el);
+    return el;
+  }
+
+  // Seamless equal-power crossfaded uncorrelated stereo noise buffer builder
+  function buildSeamlessStereoBuffer(audioCtx, durationSec, channelGenFn, targetRms = 0.20) {
+    const sr = audioCtx.sampleRate;
+    const len = Math.floor(sr * durationSec);
+    const fadeLen = Math.min(Math.floor(sr * 1.0), Math.floor(len / 4));
+    const buffer = audioCtx.createBuffer(2, len, sr);
+
+    for (let ch = 0; ch < 2; ch++) {
+      const raw = channelGenFn(len + fadeLen, sr, ch);
+      const out = buffer.getChannelData(ch);
+
+      // Equal-power crossfade start [0..fadeLen-1] with overflow [len..len+fadeLen-1]
+      for (let i = 0; i < fadeLen; i++) {
+        const t = i / fadeLen;
+        const a = Math.cos(t * Math.PI * 0.5);
+        const b = Math.sin(t * Math.PI * 0.5);
+        out[i] = raw[len + i] * a + raw[i] * b;
+      }
+      for (let i = fadeLen; i < len; i++) {
+        out[i] = raw[i];
+      }
+
+      // Remove residual DC and normalize RMS
+      let mean = 0;
+      for (let i = 0; i < len; i++) mean += out[i];
+      mean /= len;
+      let sumSq = 0;
+      for (let i = 0; i < len; i++) {
+        out[i] -= mean;
+        sumSq += out[i] * out[i];
+      }
+      const rms = Math.sqrt(sumSq / len) || 1;
+      const gain = targetRms / rms;
+      for (let i = 0; i < len; i++) {
+        out[i] = Math.max(-0.98, Math.min(0.98, out[i] * gain));
+      }
+    }
+    return buffer;
+  }
+
+  function gaussianWhite() {
+    // 3-uniform CLT approximation: smoother, less brittle than raw uniform
+    return (Math.random() + Math.random() + Math.random() - 1.5) * 1.1547;
+  }
+
+  function genWhite(total) {
+    const arr = new Float32Array(total);
+    for (let i = 0; i < total; i++) arr[i] = gaussianWhite();
+    return arr;
+  }
+
+  function genPink(total) {
+    const arr = new Float32Array(total);
+    let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0;
+    const step = () => {
+      const w = gaussianWhite();
+      b0 = 0.99886 * b0 + w * 0.0555179;
+      b1 = 0.99332 * b1 + w * 0.0750759;
+      b2 = 0.96900 * b2 + w * 0.1538520;
+      b3 = 0.86650 * b3 + w * 0.3104856;
+      b4 = 0.55000 * b4 + w * 0.5329522;
+      b5 = -0.7616 * b5 - w * 0.0168980;
+      const out = b0 + b1 + b2 + b3 + b4 + b5 + b6 + w * 0.5362;
+      b6 = w * 0.115926;
+      return out;
+    };
+    for (let i = 0; i < 4096; i++) step();
+    for (let i = 0; i < total; i++) arr[i] = step();
+    return arr;
+  }
+
+  function genBrown(total, sr) {
+    const arr = new Float32Array(total);
+    // 1-pole lowpass at 24 Hz gives true -6 dB/oct Brownian slope from 24 Hz up
+    const aLP = 1 - Math.exp(-2 * Math.PI * 24 / sr);
+    const rHP = Math.exp(-2 * Math.PI * 18 / sr);
+    let lp = 0, prevIn = 0, hp = 0;
+    const step = () => {
+      const w = gaussianWhite();
+      lp = lp + aLP * (w - lp);
+      hp = rHP * (hp + lp - prevIn);
+      prevIn = lp;
+      return hp;
+    };
+    for (let i = 0; i < 8192; i++) step();
+    for (let i = 0; i < total; i++) arr[i] = step();
+    return arr;
+  }
+
+  function genSubRumble(total, sr) {
+    const arr = new Float32Array(total);
+    // Two-stage lowpass (30 Hz + 115 Hz) + 26 Hz subsonic guard => lush -9 dB/oct deep floor
+    const a1 = 1 - Math.exp(-2 * Math.PI * 30 / sr);
+    const a2 = 1 - Math.exp(-2 * Math.PI * 115 / sr);
+    const rHP = Math.exp(-2 * Math.PI * 26 / sr);
+    let s1 = 0, s2 = 0, prevIn = 0, hp = 0;
+    const step = () => {
+      const w = gaussianWhite();
+      s1 += a1 * (w - s1);
+      s2 += a2 * (s1 - s2);
+      hp = rHP * (hp + s2 - prevIn);
+      prevIn = s2;
+      return hp;
+    };
+    for (let i = 0; i < 8192; i++) step();
+    for (let i = 0; i < total; i++) arr[i] = step();
+    return arr;
+  }
+
+  // Procedural rain droplet stereo buffer (thousands of micro-enveloped damped water drops)
+  function buildRainDropletsBuffer(audioCtx, durationSec = 14) {
+    const sr = audioCtx.sampleRate;
+    const len = Math.floor(sr * durationSec);
+    const buffer = audioCtx.createBuffer(2, len, sr);
+    const L = buffer.getChannelData(0);
+    const R = buffer.getChannelData(1);
+
+    // Base soft pattering pink floor
+    const pinkL = genPink(len);
+    const pinkR = genPink(len);
+    for (let i = 0; i < len; i++) {
+      L[i] = pinkL[i] * 0.04;
+      R[i] = pinkR[i] * 0.04;
+    }
+
+    // Scatter ~3600 natural raindrop impacts with wrap-around for seamless loop
+    const dropCount = 3600;
+    for (let d = 0; d < dropCount; d++) {
+      const start = Math.floor(Math.random() * len);
+      const pan = Math.random();
+      const gL = Math.cos(pan * Math.PI * 0.5);
+      const gR = Math.sin(pan * Math.PI * 0.5);
+      // Power-law amplitude: mostly delicate patters, few medium drops
+      const amp = Math.pow(Math.random(), 2.6) * 0.24 + 0.015;
+      const dropMs = 7 + Math.random() * 22;
+      const nSamp = Math.floor(sr * dropMs / 1000);
+      const freq = 750 + Math.random() * 3800;
+      const omega = 2 * Math.PI * freq / sr;
+      const decay = 5.5 / nSamp;
+      let phase = Math.random() * Math.PI * 2;
+      for (let k = 0; k < nSamp; k++) {
+        const idx = (start + k) % len;
+        const env = (k < 18 ? k / 18 : 1) * Math.exp(-k * decay);
+        // Resonant water plip + micro-splash
+        const s = (Math.sin(phase) * 0.55 + (Math.random() * 2 - 1) * 0.45) * env * amp;
+        phase += omega * (1 + 0.0004 * k);
+        L[idx] += s * gL;
+        R[idx] += s * gR;
+      }
+    }
+
+    // Normalize both channels to comfortable RMS
+    for (let ch = 0; ch < 2; ch++) {
+      const data = buffer.getChannelData(ch);
+      let sumSq = 0;
+      for (let i = 0; i < len; i++) sumSq += data[i] * data[i];
+      const rms = Math.sqrt(sumSq / len) || 1;
+      const scale = 0.19 / rms;
+      for (let i = 0; i < len; i++) data[i] = Math.max(-0.95, Math.min(0.95, data[i] * scale));
+    }
+    return buffer;
+  }
+
+  function initAudioEngine() {
+    if (ctx && nodes) return;
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    ctx = new AudioCtx();
+
+    const subBuf   = buildSeamlessStereoBuffer(ctx, 12, genSubRumble, 0.22);
+    const brownBuf = buildSeamlessStereoBuffer(ctx, 12, genBrown,     0.22);
+    const pinkBuf  = buildSeamlessStereoBuffer(ctx, 12, genPink,      0.20);
+    const whiteBuf = buildSeamlessStereoBuffer(ctx, 12, genWhite,     0.18);
+    const rainBuf  = buildRainDropletsBuffer(ctx, 14);
+
+    // Master bus + safety mastering chain
+    const mixSum = ctx.createGain();
+    mixSum.gain.value = 1.0;
+
+    // Equal-power stereo width matrix (Mid/Side style)
+    const splitter = ctx.createChannelSplitter(2);
+    const merger   = ctx.createChannelMerger(2);
+    const mLL = ctx.createGain();
+    const mLR = ctx.createGain();
+    const mRL = ctx.createGain();
+    const mRR = ctx.createGain();
+    mixSum.connect(splitter);
+    splitter.connect(mLL, 0); splitter.connect(mLR, 1);
+    splitter.connect(mRL, 0); splitter.connect(mRR, 1);
+    mLL.connect(merger, 0, 0); mLR.connect(merger, 0, 0);
+    mRL.connect(merger, 0, 1); mRR.connect(merger, 0, 1);
+
+    // 8-band EQ chain
+    const eqFilters = EQ_BANDS.map((b, i) => {
+      const f = ctx.createBiquadFilter();
+      f.type = b.type;
+      f.frequency.value = b.freq;
+      f.Q.value = b.q;
+      f.gain.value = state.eq[i];
+      return f;
+    });
+    let eqHead = merger;
+    for (const f of eqFilters) {
+      eqHead.connect(f);
+      eqHead = f;
+    }
+
+    // Gentle Anti-Rev Swell LFO (modulates post-EQ gain smoothly)
+    const swellGain = ctx.createGain();
+    swellGain.gain.value = 1.0;
+    const swellOsc = ctx.createOscillator();
+    swellOsc.type = 'sine';
+    swellOsc.frequency.value = 0.085; // ~11.8s natural breathing wave
+    const swellDepthGain = ctx.createGain();
+    swellDepthGain.gain.value = 0;
+    swellOsc.connect(swellDepthGain);
+    swellDepthGain.connect(swellGain.gain);
+    swellOsc.start();
+    eqHead.connect(swellGain);
+
+    // Subsonic DC guard (24 Hz highpass) -> Ear-safe soft limiter -> Master gain -> Analyser -> Output
+    const dcGuard = ctx.createBiquadFilter();
+    dcGuard.type = 'highpass';
+    dcGuard.frequency.value = 24;
+    dcGuard.Q.value = 0.707;
+
+    const limiter = ctx.createDynamicsCompressor();
+    limiter.threshold.value = -7;
+    limiter.knee.value = 14;
+    limiter.ratio.value = 8;
+    limiter.attack.value = 0.005;
+    limiter.release.value = 0.15;
+
+    const masterGain = ctx.createGain();
+    masterGain.gain.value = 0.0001; // starts silent, fades in cleanly on Engage
+
+    const analyser = ctx.createAnalyser();
+    analyser.fftSize = 4096;
+    analyser.smoothingTimeConstant = 0.82;
+
+    swellGain.connect(dcGuard);
+    dcGuard.connect(limiter);
+    limiter.connect(masterGain);
+    masterGain.connect(analyser);
+    analyser.connect(ctx.destination);
+
+    // Helper for looping buffer source
+    const makeSource = (buf) => {
+      const s = ctx.createBufferSource();
+      s.buffer = buf;
+      s.loop = true;
+      s.start();
+      return s;
+    };
+
+    const layerGains = {};
+
+    // 1. Sub Rumble
+    const subSrc = makeSource(subBuf);
+    const subG = ctx.createGain();
+    subSrc.connect(subG); subG.connect(mixSum);
+    layerGains.sub = subG;
+
+    // 2. Brown
+    const brownSrc = makeSource(brownBuf);
+    const brownG = ctx.createGain();
+    brownSrc.connect(brownG); brownG.connect(mixSum);
+    layerGains.brown = brownG;
+
+    // 3. Pink
+    const pinkSrc = makeSource(pinkBuf);
+    const pinkG = ctx.createGain();
+    pinkSrc.connect(pinkG); pinkG.connect(mixSum);
+    layerGains.pink = pinkG;
+
+    // 4. Soft White (gently low-passed at 10.5 kHz so it never feels piercing)
+    const whiteSrc = makeSource(whiteBuf);
+    const whiteLP = ctx.createBiquadFilter();
+    whiteLP.type = 'lowpass';
+    whiteLP.frequency.value = 10500;
+    whiteLP.Q.value = 0.7;
+    const whiteG = ctx.createGain();
+    whiteSrc.connect(whiteLP); whiteLP.connect(whiteG); whiteG.connect(mixSum);
+    layerGains.white = whiteG;
+
+    // 5. Storm Rain (droplet bed + modulated rain sheet)
+    const rainDropSrc = makeSource(rainBuf);
+    const rainSheetSrc = makeSource(pinkBuf);
+    const rainBP = ctx.createBiquadFilter();
+    rainBP.type = 'bandpass';
+    rainBP.frequency.value = 1850;
+    rainBP.Q.value = 0.48;
+    const rainMod = ctx.createGain();
+    rainMod.gain.value = 0.55;
+    const rainLfo = ctx.createOscillator();
+    rainLfo.frequency.value = 0.11;
+    const rainLfoG = ctx.createGain();
+    rainLfoG.gain.value = 0.14;
+    rainLfo.connect(rainLfoG); rainLfoG.connect(rainMod.gain);
+    rainLfo.start();
+    const rainG = ctx.createGain();
+    rainDropSrc.connect(rainG);
+    rainSheetSrc.connect(rainBP); rainBP.connect(rainMod); rainMod.connect(rainG);
+    rainG.connect(mixSum);
+    layerGains.rain = rainG;
+
+    // 6. Box Fan / Cabin Hum (dual warm bandpass + subtle blade flutter)
+    const fanSrc = makeSource(pinkBuf);
+    const fanBP1 = ctx.createBiquadFilter();
+    fanBP1.type = 'bandpass'; fanBP1.frequency.value = 165; fanBP1.Q.value = 1.15;
+    const fanBP2 = ctx.createBiquadFilter();
+    fanBP2.type = 'bandpass'; fanBP2.frequency.value = 390; fanBP2.Q.value = 0.85;
+    const fanAirLP = ctx.createBiquadFilter();
+    fanAirLP.type = 'lowpass'; fanAirLP.frequency.value = 900; fanAirLP.Q.value = 0.7;
+    const fanFlutter = ctx.createGain();
+    fanFlutter.gain.value = 1.0;
+    const fanLfo = ctx.createOscillator();
+    fanLfo.frequency.value = 0.19;
+    const fanLfoG = ctx.createGain();
+    fanLfoG.gain.value = 0.055;
+    fanLfo.connect(fanLfoG); fanLfoG.connect(fanFlutter.gain);
+    fanLfo.start();
+    const fanG = ctx.createGain();
+    fanSrc.connect(fanBP1); fanBP1.connect(fanFlutter);
+    fanSrc.connect(fanBP2); fanBP2.connect(fanFlutter);
+    fanSrc.connect(fanAirLP); fanAirLP.connect(fanFlutter);
+    fanFlutter.connect(fanG);
+    fanG.connect(mixSum);
+    layerGains.fan = fanG;
+
+    // 7. Wind Swell (slow breathing resonant filter)
+    const windSrc = makeSource(pinkBuf);
+    const windBP = ctx.createBiquadFilter();
+    windBP.type = 'bandpass';
+    windBP.frequency.value = 285;
+    windBP.Q.value = 1.35;
+    const windLfo1 = ctx.createOscillator();
+    windLfo1.frequency.value = 0.055;
+    const windLfo1G = ctx.createGain();
+    windLfo1G.gain.value = 115;
+    windLfo1.connect(windLfo1G); windLfo1G.connect(windBP.frequency);
+    windLfo1.start();
+    const windLfo2 = ctx.createOscillator();
+    windLfo2.frequency.value = 0.091;
+    const windLfo2G = ctx.createGain();
+    windLfo2G.gain.value = 45;
+    windLfo2.connect(windLfo2G); windLfo2G.connect(windBP.frequency);
+    windLfo2.start();
+    const windG = ctx.createGain();
+    windSrc.connect(windBP); windBP.connect(windG); windG.connect(mixSum);
+    layerGains.wind = windG;
+
+    nodes = {
+      layerGains, eqFilters, masterGain, analyser,
+      mLL, mLR, mRL, mRR, swellGain, swellDepthGain
+    };
+
+    applyAllAudioParams(true);
+    keepaliveAudio = createSilentAudioElement();
+    setupMediaSession();
+  }
+
+  function applyAllAudioParams(immediate = false) {
+    if (!ctx || !nodes) return;
+    const now = ctx.currentTime;
+    const tau = immediate ? 0.005 : 0.035;
+
+    for (const def of LAYER_DEFS) {
+      const g = layerGain(def.id, state.layers[def.id] || 0);
+      nodes.layerGains[def.id].gain.setTargetAtTime(g, now, tau);
+    }
+
+    for (let i = 0; i < EQ_BANDS.length; i++) {
+      nodes.eqFilters[i].gain.setTargetAtTime(state.eq[i], now, tau);
+    }
+
+    // Equal-power stereo width matrix
+    const w = Math.min(1, Math.max(0, state.width / 100));
+    const theta = (1 - w) * (Math.PI / 4);
+    const a = Math.cos(theta);
+    const b = Math.sin(theta);
+    nodes.mLL.gain.setTargetAtTime(a, now, tau);
+    nodes.mLR.gain.setTargetAtTime(b, now, tau);
+    nodes.mRL.gain.setTargetAtTime(b, now, tau);
+    nodes.mRR.gain.setTargetAtTime(a, now, tau);
+
+    // Anti-rev gentle swell depth
+    const sw = (state.swell / 100) * 0.5;
+    nodes.swellGain.gain.setTargetAtTime(1 - sw, now, 0.08);
+    nodes.swellDepthGain.gain.setTargetAtTime(sw, now, 0.08);
+
+    if (state.playing && !fadingOut) {
+      const targetVol = state.muted ? 0.0001 : Math.max(0.0001, volCurve(state.master));
+      nodes.masterGain.gain.setTargetAtTime(targetVol, now, 0.04);
+    }
+  }
+
+  function setupMediaSession() {
+    if (!('mediaSession' in navigator)) return;
+    updateMediaMetadata();
+    try {
+      navigator.mediaSession.setActionHandler('play', () => startShield());
+      navigator.mediaSession.setActionHandler('pause', () => stopShield());
+      navigator.mediaSession.setActionHandler('stop', () => stopShield());
+    } catch (_) {}
+  }
+
+  function updateMediaMetadata() {
+    if (!('mediaSession' in navigator)) return;
+    const p = PRESETS.find(x => x.id === state.presetId);
+    const title = p ? `Noise Shield — ${p.name}` : 'Noise Shield — Custom Mix';
+    try {
+      navigator.mediaSession.metadata = new MediaMetadata({
+        title,
+        artist: 'YUUP Acoustic ANC Masker',
+        album: 'yuup.com/noise-shield'
+      });
+      navigator.mediaSession.playbackState = state.playing ? 'playing' : 'paused';
+    } catch (_) {}
+  }
+
+  async function startShield() {
+    initAudioEngine();
+    fadingOut = false;
+    if (ctx.state === 'suspended') {
+      await ctx.resume();
+    }
+    state.playing = true;
+    const now = ctx.currentTime;
+    const target = state.muted ? 0.0001 : Math.max(0.0001, volCurve(state.master));
+    nodes.masterGain.gain.cancelScheduledValues(now);
+    nodes.masterGain.gain.setValueAtTime(Math.max(0.0001, nodes.masterGain.gain.value), now);
+    nodes.masterGain.gain.linearRampToValueAtTime(target, now + 0.42);
+
+    if (keepaliveAudio) {
+      keepaliveAudio.play().catch(() => {});
+    }
+    armTimerFromSelect();
+    syncTransportUI();
+    updateMediaMetadata();
+  }
+
+  function stopShield(fadeSec = 0.32) {
+    if (!state.playing) return;
+    state.playing = false;
+    fadingOut = true;
+    clearInterval(timerInterval);
+    timerInterval = null;
+    state.timerEndsAt = 0;
+
+    if (ctx && nodes) {
+      const now = ctx.currentTime;
+      nodes.masterGain.gain.cancelScheduledValues(now);
+      nodes.masterGain.gain.setValueAtTime(Math.max(0.0001, nodes.masterGain.gain.value), now);
+      nodes.masterGain.gain.linearRampToValueAtTime(0.0001, now + fadeSec);
+      setTimeout(() => {
+        if (!state.playing && ctx && ctx.state === 'running' && !micActive) {
+          ctx.suspend().catch(() => {});
+        }
+        fadingOut = false;
+      }, Math.round(fadeSec * 1000) + 80);
+    }
+    if (keepaliveAudio) {
+      keepaliveAudio.pause();
+    }
+    syncTransportUI();
+    updateTimerDisplay();
+    updateMediaMetadata();
+  }
+
+  function syncTransportUI() {
+    powerBtn.classList.toggle('active', state.playing);
+    powerBtn.setAttribute('aria-pressed', String(state.playing));
+    powerLabel.textContent = state.playing ? 'PAUSE SHIELD' : 'ENGAGE SHIELD';
+    powerIcon.innerHTML = state.playing
+      ? '<rect x="6" y="4" width="4.5" height="16" rx="1"/><rect x="13.5" y="4" width="4.5" height="16" rx="1"/>'
+      : '<polygon points="6,4 20,12 6,20"/>';
+
+    statusPill.classList.toggle('live', state.playing && !state.muted);
+    if (!state.playing) {
+      statusText.textContent = 'STANDBY';
+    } else if (state.muted) {
+      statusText.textContent = 'MUTED';
+    } else {
+      statusText.textContent = 'SHIELD ACTIVE';
+    }
+  }
+
+  // Timer
+  function armTimerFromSelect() {
+    clearInterval(timerInterval);
+    timerInterval = null;
+    const mins = Number(timerSelect.value) || 0;
+    state.timerMinutes = mins;
+    if (mins > 0 && state.playing) {
+      state.timerEndsAt = Date.now() + mins * 60 * 1000;
+      timerInterval = setInterval(() => {
+        const rem = state.timerEndsAt - Date.now();
+        if (rem <= 0) {
+          showToast('Timer finished — gently fading out shield');
+          stopShield(4.0);
+        } else {
+          updateTimerDisplay();
+        }
+      }, 1000);
+    } else {
+      state.timerEndsAt = 0;
+    }
+    updateTimerDisplay();
+  }
+
+  function updateTimerDisplay() {
+    if (!state.timerMinutes) {
+      timerLeft.innerHTML = '&infin; ALL DAY';
+      return;
+    }
+    if (!state.playing || !state.timerEndsAt) {
+      const m = state.timerMinutes;
+      timerLeft.textContent = m >= 60 ? `${(m / 60)}h READY` : `${m}m READY`;
+      return;
+    }
+    const remSec = Math.max(0, Math.ceil((state.timerEndsAt - Date.now()) / 1000));
+    const h = Math.floor(remSec / 3600);
+    const m = Math.floor((remSec % 3600) / 60);
+    const s = remSec % 60;
+    timerLeft.textContent = h > 0
+      ? `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
+      : `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  }
+
+  // Optional Local Room Mic Sniffer
+  async function toggleMicSniffer() {
+    if (micActive) {
+      stopMicSniffer();
+      return;
+    }
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      showToast('Microphone API unavailable in this browser context');
+      return;
+    }
+    try {
+      initAudioEngine();
+      if (ctx.state === 'suspended') await ctx.resume();
+      micStream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false }
+      });
+      micSource = ctx.createMediaStreamSource(micStream);
+      micAnalyser = ctx.createAnalyser();
+      micAnalyser.fftSize = 4096;
+      micAnalyser.smoothingTimeConstant = 0.78;
+      // Intentionally NOT connected to destination — zero mic playback or feedback
+      micSource.connect(micAnalyser);
+      micData = new Uint8Array(micAnalyser.frequencyBinCount);
+      micBandAccum.fill(0);
+      micBandFrames = 0;
+      micActive = true;
+
+      micToggleBtn.classList.add('recording');
+      micToggleBtn.innerHTML = '&#9632; STOP MIC';
+      micMatchBtn.disabled = false;
+      micLegend.style.display = 'inline-flex';
+      micInfo.innerHTML = '<strong>Listening locally&hellip;</strong> Let it sample the leaf blower for 2&ndash;3 seconds, then click <strong>Match EQ to Room</strong>.';
+      showToast('Room sniffer active (100% local FFT)');
+    } catch (err) {
+      showToast('Mic permission denied or unavailable');
+    }
+  }
+
+  function stopMicSniffer() {
+    micActive = false;
+    if (micSource) { try { micSource.disconnect(); } catch (_) {} micSource = null; }
+    if (micStream) { micStream.getTracks().forEach(t => t.stop()); micStream = null; }
+    micAnalyser = null;
+    micToggleBtn.classList.remove('recording');
+    micToggleBtn.innerHTML = '&#127908; MEASURE ROOM (MIC)';
+    micMatchBtn.disabled = true;
+    micLegend.style.display = 'none';
+    peakBadge.textContent = 'TARGET: 80–600 HZ BLOWER BAND';
+    micInfo.innerHTML = '<strong>Optional Room Sniffer:</strong> Measure the actual leaf blower / drone outside via your mic (100% local in-browser FFT, never recorded or uploaded) and auto-sculpt the EQ to cover it.';
+    if (!state.playing && ctx && ctx.state === 'running') {
+      ctx.suspend().catch(() => {});
+    }
+  }
+
+  function autoSculptEqFromRoom() {
+    if (!micActive || micBandFrames < 8) {
+      showToast('Let mic listen for a couple seconds first');
+      return;
+    }
+    const avg = Array.from(micBandAccum, v => v / micBandFrames);
+    const mean = avg.reduce((a, b) => a + b, 0) / avg.length || 1;
+    const maxV = Math.max(...avg, 1);
+
+    // Sculpt EQ bands proportional to ambient energy relative to room mean
+    for (let i = 0; i < EQ_BANDS.length; i++) {
+      const rel = (avg[i] - mean) / Math.max(18, maxV - mean);
+      let db = Math.round(rel * 7.5 + (EQ_BANDS[i].blower ? 1.5 : -0.5));
+      db = Math.max(-6, Math.min(9, db));
+      state.eq[i] = db;
+    }
+    // Ensure brown & pink foundations are strong enough to cover low-mid peaks
+    if (state.layers.brown < 65) state.layers.brown = 78;
+    if (state.layers.pink < 40)  state.layers.pink  = 50;
+    state.presetId = 'custom';
+    syncAllControlsUI();
+    applyAllAudioParams();
+    persistState();
+    showToast(`EQ sculpted to room peak (${lastMicPeakHz ? lastMicPeakHz + ' Hz' : 'broadband'})`);
+  }
+
+  // UI Rendering
+  function renderPresets() {
+    presetGrid.innerHTML = '';
+    PRESETS.forEach((p, idx) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'preset-btn' + (state.presetId === p.id ? ' active' : '');
+      btn.dataset.preset = p.id;
+      btn.innerHTML = `
+        <div class="preset-head">
+          <span class="preset-name">${p.name}</span>
+          <span class="preset-key">${idx + 1}</span>
+        </div>
+        <span class="preset-desc">${p.desc}</span>
+      `;
+      btn.addEventListener('click', () => applyPreset(p.id));
+      presetGrid.appendChild(btn);
+    });
+  }
+
+  function applyPreset(id) {
+    const p = PRESETS.find(x => x.id === id);
+    if (!p) return;
+    state.presetId = p.id;
+    state.layers = { ...p.layers };
+    state.eq = [...p.eq];
+    state.width = p.width;
+    state.swell = p.swell;
+    syncAllControlsUI();
+    applyAllAudioParams();
+    persistState();
+    updateMediaMetadata();
+    showToast(`Profile: ${p.name}`);
+  }
+
+  function renderLayers() {
+    noiseLayersEl.innerHTML = '';
+    texLayersEl.innerHTML = '';
+    for (const def of LAYER_DEFS) {
+      const row = document.createElement('div');
+      row.className = 'layer-row';
+      const val = state.layers[def.id] || 0;
+      row.innerHTML = `
+        <div class="layer-meta">
+          <label for="layer_${def.id}">
+            <span class="layer-name">${def.name}</span>
+            <span class="layer-sub">${def.sub}</span>
+          </label>
+          <span class="layer-pct" id="pct_${def.id}">${val}%</span>
+        </div>
+        <input id="layer_${def.id}" type="range" min="0" max="100" value="${val}" class="${def.group === 'texture' ? 'accent-a' : ''}" aria-label="${def.name} level">
+      `;
+      const container = def.group === 'noise' ? noiseLayersEl : texLayersEl;
+      container.appendChild(row);
+      const slider = row.querySelector('input');
+      const pctEl  = row.querySelector('.layer-pct');
+      layerSliders[def.id] = slider;
+      layerPcts[def.id] = pctEl;
+      slider.addEventListener('input', () => {
+        state.layers[def.id] = Number(slider.value);
+        pctEl.textContent = `${state.layers[def.id]}%`;
+        state.presetId = 'custom';
+        syncPresetHighlight();
+        applyAllAudioParams();
+        persistState();
+      });
+    }
+  }
+
+  function renderEQ() {
+    eqGridEl.innerHTML = '';
+    eqSliders.length = 0;
+    eqReadouts.length = 0;
+    EQ_BANDS.forEach((b, i) => {
+      const col = document.createElement('div');
+      col.className = 'eq-band' + (b.blower ? ' blower-zone' : '');
+      const db = state.eq[i];
+      col.innerHTML = `
+        <span class="eq-db" id="eqDb_${i}">${formatDb(db)}</span>
+        <div class="eq-slider-slot">
+          <input id="eq_${i}" class="eq-slider ${b.blower ? 'accent-a' : ''}" type="range" min="-12" max="12" step="1" value="${db}" aria-label="${b.label} ${b.tag} gain in dB">
+        </div>
+        <span class="eq-freq">${b.label}</span>
+        <span class="eq-tag">${b.tag}</span>
+      `;
+      eqGridEl.appendChild(col);
+      const sl = col.querySelector('input');
+      const rd = col.querySelector('.eq-db');
+      eqSliders.push(sl);
+      eqReadouts.push(rd);
+
+      const updateBand = (v) => {
+        state.eq[i] = v;
+        sl.value = v;
+        rd.textContent = formatDb(v);
+        state.presetId = 'custom';
+        syncPresetHighlight();
+        applyAllAudioParams();
+        persistState();
+      };
+      sl.addEventListener('input', () => updateBand(Number(sl.value)));
+      sl.addEventListener('dblclick', () => updateBand(0));
+    });
+  }
+
+  function formatDb(v) {
+    return v > 0 ? `+${v} dB` : `${v} dB`;
+  }
+
+  function syncPresetHighlight() {
+    const p = PRESETS.find(x => x.id === state.presetId);
+    presetBadge.textContent = p ? `PRESET: ${p.name.toUpperCase()}` : 'PRESET: CUSTOM MIX';
+    presetGrid.querySelectorAll('.preset-btn').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.preset === state.presetId);
+    });
+  }
+
+  function syncAllControlsUI() {
+    masterVol.value = state.master;
+    masterVolVal.textContent = state.muted ? 'MUTED' : `${state.master}%`;
+    masterVolVal.classList.toggle('warn', state.master >= 85);
+
+    stereoWidth.value = state.width;
+    stereoWidthVal.textContent = `${state.width}%`;
+
+    swellDepth.value = state.swell;
+    swellDepthVal.textContent = `${state.swell}%`;
+
+    for (const def of LAYER_DEFS) {
+      const v = state.layers[def.id] || 0;
+      layerSliders[def.id].value = v;
+      layerPcts[def.id].textContent = `${v}%`;
+    }
+    for (let i = 0; i < EQ_BANDS.length; i++) {
+      eqSliders[i].value = state.eq[i];
+      eqReadouts[i].textContent = formatDb(state.eq[i]);
+    }
+    syncPresetHighlight();
+  }
+
+  // Persistence & Shareable URL Hash
+  function serializeMix() {
+    return {
+      p: state.presetId,
+      m: state.master,
+      w: state.width,
+      s: state.swell,
+      l: LAYER_DEFS.map(d => state.layers[d.id] || 0),
+      e: state.eq.slice()
+    };
+  }
+
+  function applySerializedMix(obj) {
+    if (!obj || typeof obj !== 'object') return false;
+    if (typeof obj.m === 'number') state.master = Math.max(0, Math.min(100, Math.round(obj.m)));
+    if (typeof obj.w === 'number') state.width  = Math.max(0, Math.min(100, Math.round(obj.w)));
+    if (typeof obj.s === 'number') state.swell  = Math.max(0, Math.min(40,  Math.round(obj.s)));
+    if (Array.isArray(obj.l) && obj.l.length === LAYER_DEFS.length) {
+      LAYER_DEFS.forEach((d, idx) => {
+        state.layers[d.id] = Math.max(0, Math.min(100, Math.round(Number(obj.l[idx]) || 0)));
+      });
+    }
+    if (Array.isArray(obj.e) && obj.e.length === EQ_BANDS.length) {
+      state.eq = obj.e.map(v => Math.max(-12, Math.min(12, Math.round(Number(v) || 0))));
+    }
+    state.presetId = typeof obj.p === 'string' ? obj.p : 'custom';
+    return true;
+  }
+
+  function persistState() {
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(serializeMix())); } catch (_) {}
+  }
+
+  function loadInitialState() {
+    // 1. Check URL hash #mix=<base64>
+    const hash = location.hash || '';
+    const match = hash.match(/mix=([A-Za-z0-9_-]+)/);
+    if (match) {
+      try {
+        const json = atob(match[1].replace(/-/g, '+').replace(/_/g, '/'));
+        if (applySerializedMix(JSON.parse(json))) {
+          showToast('Loaded shared Noise Shield mix');
+          return;
+        }
+      } catch (_) {}
+    }
+    // 2. Fallback to localStorage
+    try {
+      const saved = localStorage.getItem(STORAGE_KEY);
+      if (saved) applySerializedMix(JSON.parse(saved));
+    } catch (_) {}
+  }
+
+  function loadSavedMixes() {
+    try {
+      const arr = JSON.parse(localStorage.getItem(SAVED_KEY) || '[]');
+      return Array.isArray(arr) ? arr : [];
+    } catch (_) { return []; }
+  }
+
+  function renderSavedMixes() {
+    const list = loadSavedMixes();
+    savedChips.innerHTML = '';
+    if (!list.length) {
+      savedChips.innerHTML = '<span style="font-size:0.74rem;color:var(--mute)">No custom mixes saved yet.</span>';
+      return;
+    }
+    list.forEach((item, idx) => {
+      const chip = document.createElement('span');
+      chip.className = 'chip';
+      const loadBtn = document.createElement('button');
+      loadBtn.type = 'button';
+      loadBtn.textContent = item.name;
+      loadBtn.title = 'Load saved mix';
+      loadBtn.addEventListener('click', () => {
+        applySerializedMix(item.data);
+        syncAllControlsUI();
+        applyAllAudioParams();
+        persistState();
+        showToast(`Loaded "${item.name}"`);
+      });
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'chip-del';
+      delBtn.innerHTML = '&times;';
+      delBtn.title = 'Delete saved mix';
+      delBtn.addEventListener('click', () => {
+        const next = loadSavedMixes().filter((_, i) => i !== idx);
+        try { localStorage.setItem(SAVED_KEY, JSON.stringify(next)); } catch (_) {}
+        renderSavedMixes();
+      });
+      chip.appendChild(loadBtn);
+      chip.appendChild(delBtn);
+      savedChips.appendChild(chip);
+    });
+  }
+
+  // Real-time Logarithmic Spectrum & EQ Curve Canvas
+  const F_MIN = 25;
+  const F_MAX = 16000;
+  const LOG_MIN = Math.log(F_MIN);
+  const LOG_SPAN = Math.log(F_MAX) - LOG_MIN;
+  const CURVE_PTS = 160;
+  const curveFreqs = new Float32Array(CURVE_PTS);
+  const curveMag   = new Float32Array(CURVE_PTS);
+  const curvePhase = new Float32Array(CURVE_PTS);
+  const totalMag   = new Float32Array(CURVE_PTS);
+  for (let i = 0; i < CURVE_PTS; i++) {
+    curveFreqs[i] = Math.exp(LOG_MIN + (i / (CURVE_PTS - 1)) * LOG_SPAN);
+  }
+
+  const c2d = specCanvas.getContext('2d');
+  let fftBuf = null;
+
+  function resizeCanvas() {
+    const rect = specCanvas.parentElement.getBoundingClientRect();
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    specCanvas.width  = Math.max(200, Math.round(rect.width * dpr));
+    specCanvas.height = Math.max(120, Math.round(rect.height * dpr));
+    c2d.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  resizeCanvas();
+  if (typeof ResizeObserver !== 'undefined') {
+    new ResizeObserver(resizeCanvas).observe(specCanvas.parentElement);
+  } else {
+    window.addEventListener('resize', resizeCanvas);
+  }
+
+  function freqToX(f, w) {
+    return ((Math.log(Math.max(F_MIN, Math.min(F_MAX, f))) - LOG_MIN) / LOG_SPAN) * w;
+  }
+
+  // Approximate EQ response even before AudioContext starts
+  function computeEqDbCurve() {
+    if (ctx && nodes && nodes.eqFilters) {
+      totalMag.fill(1.0);
+      for (const filt of nodes.eqFilters) {
+        filt.getFrequencyResponse(curveFreqs, curveMag, curvePhase);
+        for (let i = 0; i < CURVE_PTS; i++) totalMag[i] *= curveMag[i];
+      }
+      const out = new Float32Array(CURVE_PTS);
+      for (let i = 0; i < CURVE_PTS; i++) {
+        out[i] = 20 * Math.log10(Math.max(1e-4, totalMag[i]));
+      }
+      return out;
+    }
+    // Lightweight analytical preview when standby
+    const out = new Float32Array(CURVE_PTS);
+    for (let i = 0; i < CURVE_PTS; i++) {
+      const lf = Math.log2(curveFreqs[i]);
+      let db = 0;
+      for (let b = 0; b < EQ_BANDS.length; b++) {
+        const g = state.eq[b];
+        if (!g) continue;
+        const lb = Math.log2(EQ_BANDS[b].freq);
+        if (EQ_BANDS[b].type === 'lowshelf') {
+          db += g / (1 + Math.exp((lf - lb) * 2.2));
+        } else if (EQ_BANDS[b].type === 'highshelf') {
+          db += g / (1 + Math.exp((lb - lf) * 2.2));
+        } else {
+          const d = lf - lb;
+          db += g * Math.exp(-d * d * 2.1);
+        }
+      }
+      out[i] = db;
+    }
+    return out;
+  }
+
+  function drawSpectrum() {
+    requestAnimationFrame(drawSpectrum);
+    const rect = specCanvas.parentElement.getBoundingClientRect();
+    const W = rect.width;
+    const H = rect.height;
+    const padTop = 30;
+    const padBot = 20;
+    const plotH = Math.max(40, H - padTop - padBot);
+
+    c2d.clearRect(0, 0, W, H);
+
+    // Subtle background gradient
+    const bg = c2d.createLinearGradient(0, 0, 0, H);
+    bg.addColorStop(0, '#040a14');
+    bg.addColorStop(1, '#02050b');
+    c2d.fillStyle = bg;
+    c2d.fillRect(0, 0, W, H);
+
+    // Leaf Blower Danger Zone band (80 - 600 Hz)
+    const xB1 = freqToX(80, W);
+    const xB2 = freqToX(600, W);
+    const zoneGrad = c2d.createLinearGradient(xB1, 0, xB2, 0);
+    zoneGrad.addColorStop(0, 'rgba(255,183,0,0.03)');
+    zoneGrad.addColorStop(0.5, 'rgba(255,183,0,0.11)');
+    zoneGrad.addColorStop(1, 'rgba(255,183,0,0.03)');
+    c2d.fillStyle = zoneGrad;
+    c2d.fillRect(xB1, padTop, xB2 - xB1, plotH);
+    c2d.strokeStyle = 'rgba(255,183,0,0.22)';
+    c2d.setLineDash([3, 3]);
+    c2d.beginPath();
+    c2d.moveTo(xB1, padTop); c2d.lineTo(xB1, padTop + plotH);
+    c2d.moveTo(xB2, padTop); c2d.lineTo(xB2, padTop + plotH);
+    c2d.stroke();
+    c2d.setLineDash([]);
+
+    // Frequency grid & labels
+    const ticks = [63, 125, 250, 500, 1000, 2000, 4000, 8000];
+    c2d.font = '600 10px ui-monospace, monospace';
+    c2d.textAlign = 'center';
+    for (const f of ticks) {
+      const x = freqToX(f, W);
+      c2d.strokeStyle = 'rgba(0,229,255,0.09)';
+      c2d.beginPath();
+      c2d.moveTo(x, padTop);
+      c2d.lineTo(x, padTop + plotH);
+      c2d.stroke();
+      c2d.fillStyle = (f >= 125 && f <= 500) ? 'rgba(255,183,0,0.78)' : 'rgba(126,162,166,0.72)';
+      c2d.fillText(f >= 1000 ? `${f / 1000}k` : String(f), x, H - 6);
+    }
+
+    // 0 dB center reference line
+    const midY = padTop + plotH * 0.5;
+    c2d.strokeStyle = 'rgba(126,162,166,0.18)';
+    c2d.beginPath();
+    c2d.moveTo(0, midY);
+    c2d.lineTo(W, midY);
+    c2d.stroke();
+
+    // Live output FFT spectrum
+    if (ctx && nodes && nodes.analyser && state.playing && !state.muted) {
+      if (!fftBuf || fftBuf.length !== nodes.analyser.frequencyBinCount) {
+        fftBuf = new Uint8Array(nodes.analyser.frequencyBinCount);
+      }
+      nodes.analyser.getByteFrequencyData(fftBuf);
+      const nyq = ctx.sampleRate / 2;
+      const binCount = fftBuf.length;
+
+      c2d.beginPath();
+      c2d.moveTo(0, padTop + plotH);
+      for (let i = 0; i < CURVE_PTS; i++) {
+        const f = curveFreqs[i];
+        const bin = Math.min(binCount - 1, Math.max(1, Math.round((f / nyq) * binCount)));
+        // Smooth neighboring bins at high frequencies
+        const span = Math.max(1, Math.min(10, Math.floor(bin * 0.08)));
+        let sum = 0, cnt = 0;
+        for (let k = Math.max(0, bin - span); k <= Math.min(binCount - 1, bin + span); k++) {
+          sum += fftBuf[k]; cnt++;
+        }
+        const norm = (sum / (cnt || 1)) / 255;
+        const x = (i / (CURVE_PTS - 1)) * W;
+        const y = padTop + plotH - norm * plotH * 0.94;
+        c2d.lineTo(x, y);
+      }
+      c2d.lineTo(W, padTop + plotH);
+      c2d.closePath();
+
+      const fillG = c2d.createLinearGradient(0, padTop, 0, padTop + plotH);
+      fillG.addColorStop(0, 'rgba(0,255,136,0.44)');
+      fillG.addColorStop(0.65, 'rgba(0,229,255,0.18)');
+      fillG.addColorStop(1, 'rgba(0,229,255,0.02)');
+      c2d.fillStyle = fillG;
+      c2d.fill();
+
+      c2d.strokeStyle = 'rgba(0,255,136,0.85)';
+      c2d.lineWidth = 1.5;
+      c2d.stroke();
+    }
+
+    // Live Mic Room Spectrum Overlay (when enabled)
+    if (micActive && micAnalyser && micData && ctx) {
+      micAnalyser.getByteFrequencyData(micData);
+      const nyq = ctx.sampleRate / 2;
+      const binCount = micData.length;
+
+      // Accumulate band energies for auto-sculpt + track dominant peak
+      let peakVal = 0, peakHz = 0;
+      for (let b = 0; b < EQ_BANDS.length; b++) {
+        const fCenter = EQ_BANDS[b].freq;
+        const bLo = Math.max(1, Math.floor((fCenter * 0.72 / nyq) * binCount));
+        const bHi = Math.min(binCount - 1, Math.ceil((fCenter * 1.38 / nyq) * binCount));
+        let s = 0, c = 0;
+        for (let k = bLo; k <= bHi; k++) { s += micData[k]; c++; }
+        micBandAccum[b] += s / (c || 1);
+      }
+      micBandFrames++;
+
+      c2d.beginPath();
+      for (let i = 0; i < CURVE_PTS; i++) {
+        const f = curveFreqs[i];
+        const bin = Math.min(binCount - 1, Math.max(1, Math.round((f / nyq) * binCount)));
+        const val = micData[bin];
+        if (f >= 45 && f <= 4000 && val > peakVal) {
+          peakVal = val;
+          peakHz = Math.round(f);
+        }
+        const x = (i / (CURVE_PTS - 1)) * W;
+        const y = padTop + plotH - (val / 255) * plotH * 0.94;
+        if (i === 0) c2d.moveTo(x, y); else c2d.lineTo(x, y);
+      }
+      c2d.strokeStyle = 'rgba(255,83,112,0.92)';
+      c2d.lineWidth = 1.8;
+      c2d.stroke();
+
+      if (peakVal > 20) {
+        lastMicPeakHz = peakHz;
+        const px = freqToX(peakHz, W);
+        const py = padTop + plotH - (peakVal / 255) * plotH * 0.94;
+        c2d.fillStyle = '#ff5370';
+        c2d.beginPath();
+        c2d.arc(px, py, 4, 0, Math.PI * 2);
+        c2d.fill();
+        peakBadge.textContent = `ROOM PEAK: ${peakHz} HZ` + (peakHz >= 75 && peakHz <= 650 ? ' (BLOWER ZONE)' : '');
+      }
+    }
+
+    // EQ Filter Curve overlay
+    const eqDb = computeEqDbCurve();
+    c2d.beginPath();
+    for (let i = 0; i < CURVE_PTS; i++) {
+      const x = (i / (CURVE_PTS - 1)) * W;
+      const clamped = Math.max(-16, Math.min(16, eqDb[i]));
+      const y = midY - (clamped / 16) * (plotH * 0.44);
+      if (i === 0) c2d.moveTo(x, y); else c2d.lineTo(x, y);
+    }
+    c2d.strokeStyle = '#00e5ff';
+    c2d.lineWidth = 2;
+    c2d.stroke();
+  }
+
+  // Event wiring
+  powerBtn.addEventListener('click', () => {
+    if (state.playing) stopShield(); else startShield();
+  });
+
+  masterVol.addEventListener('input', () => {
+    state.master = Number(masterVol.value);
+    state.muted = false;
+    masterVolVal.textContent = `${state.master}%`;
+    masterVolVal.classList.toggle('warn', state.master >= 85);
+    syncTransportUI();
+    applyAllAudioParams();
+    persistState();
+  });
+
+  stereoWidth.addEventListener('input', () => {
+    state.width = Number(stereoWidth.value);
+    stereoWidthVal.textContent = `${state.width}%`;
+    applyAllAudioParams();
+    persistState();
+  });
+
+  swellDepth.addEventListener('input', () => {
+    state.swell = Number(swellDepth.value);
+    swellDepthVal.textContent = `${state.swell}%`;
+    applyAllAudioParams();
+    persistState();
+  });
+
+  timerSelect.addEventListener('change', () => {
+    armTimerFromSelect();
+    if (Number(timerSelect.value) > 0 && state.playing) {
+      showToast(`Fade-out timer set for ${timerSelect.options[timerSelect.selectedIndex].text}`);
+    }
+  });
+
+  flatEqBtn.addEventListener('click', () => {
+    state.eq = EQ_BANDS.map(() => 0);
+    state.presetId = 'custom';
+    syncAllControlsUI();
+    applyAllAudioParams();
+    persistState();
+    showToast('EQ flattened to 0 dB');
+  });
+
+  zeroLayersBtn.addEventListener('click', () => {
+    applyPreset('blower');
+  });
+
+  micToggleBtn.addEventListener('click', toggleMicSniffer);
+  micMatchBtn.addEventListener('click', autoSculptEqFromRoom);
+
+  shareBtn.addEventListener('click', async () => {
+    const encoded = btoa(JSON.stringify(serializeMix()))
+      .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    const url = `${location.origin}${location.pathname}#mix=${encoded}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      showToast('Shareable mix URL copied to clipboard');
+    } catch (_) {
+      history.replaceState(null, '', `#mix=${encoded}`);
+      showToast('Mix encoded into address bar URL');
+    }
+  });
+
+  saveMixBtn.addEventListener('click', () => {
+    const name = (saveNameInput.value || '').trim() || `Mix ${loadSavedMixes().length + 1}`;
+    const list = loadSavedMixes();
+    list.unshift({ name, data: serializeMix() });
+    try { localStorage.setItem(SAVED_KEY, JSON.stringify(list.slice(0, 12))); } catch (_) {}
+    saveNameInput.value = '';
+    renderSavedMixes();
+    showToast(`Saved "${name}"`);
+  });
+
+  saveNameInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') saveMixBtn.click();
+  });
+
+  // Keyboard shortcuts (ignore when typing in input)
+  window.addEventListener('keydown', (e) => {
+    if (e.target && (e.target.tagName === 'INPUT' && e.target.type === 'text' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT')) {
+      return;
+    }
+    if (e.code === 'Space') {
+      e.preventDefault();
+      if (state.playing) stopShield(); else startShield();
+    } else if (e.key === 'm' || e.key === 'M') {
+      state.muted = !state.muted;
+      masterVolVal.textContent = state.muted ? 'MUTED' : `${state.master}%`;
+      syncTransportUI();
+      applyAllAudioParams();
+      showToast(state.muted ? 'Muted' : 'Unmuted');
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      state.master = Math.min(100, state.master + 5);
+      state.muted = false;
+      syncAllControlsUI();
+      applyAllAudioParams();
+      persistState();
+    } else if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      state.master = Math.max(0, state.master - 5);
+      state.muted = false;
+      syncAllControlsUI();
+      applyAllAudioParams();
+      persistState();
+    } else if (e.key >= '1' && e.key <= '8' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      const idx = Number(e.key) - 1;
+      if (PRESETS[idx]) applyPreset(PRESETS[idx].id);
+    }
+  });
+
+  // Boot UI
+  loadInitialState();
+  renderPresets();
+  renderLayers();
+  renderEQ();
+  syncAllControlsUI();
+  syncTransportUI();
+  updateTimerDisplay();
+  renderSavedMixes();
+  requestAnimationFrame(drawSpectrum);
+})();
+</script>
+</body>
+</html>

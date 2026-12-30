@@ -3,8 +3,11 @@
 
 Usage:
   noise-shield web [--port 8765] [--no-browser]
-  noise-shield play [--preset blower|mower|rain|cabin|brown|pink|white|voice] [--vol 0.25] [--duration 0]
-  noise-shield presets
+  noise-shield play [--preset NAME | --preset-file FILE.json] [--vol 0.22] [--duration 0]
+                    [--limit-db -3.0] [--rms-ceiling -12.0] [--no-rms-guard] [--dry-run] [--json]
+  noise-shield export [--preset NAME] [--eq "2,5,6,4,1,-2,-4,-6"] [--out FILE.json]
+  noise-shield import FILE.json [--validate-only] [--save-name SLUG] [--json]
+  noise-shield presets [--json]
 """
 
 from __future__ import annotations
@@ -12,97 +15,171 @@ from __future__ import annotations
 import argparse
 import functools
 import http.server
+import json
+import math
 import os
+import re
 import shutil
 import signal
 import socketserver
 import subprocess
 import sys
+import tempfile
 import threading
 import webbrowser
 from pathlib import Path
+from typing import Any
 
-VERSION = "1.0.0"
+VERSION = "1.1.0"
+PRESET_SCHEMA = "noise-shield-preset/v1"
+EQ_BANDS_HZ = [63, 125, 250, 500, 1000, 2000, 4000, 8000]
+LAYER_KEYS = ("sub", "brown", "pink", "white", "rain", "fan", "wind")
+SAFETY_MODES: dict[str, tuple[float, float]] = {
+    "strict": (-6.0, -16.0),
+    "safe": (-3.0, -12.0),
+    "relaxed": (-1.0, -9.0),
+}
 
-PRESETS: dict[str, dict[str, str]] = {
+PRESETS: dict[str, dict[str, Any]] = {
     "blower": {
         "name": "Leaf Blower Shield",
         "desc": "Brown + pink masking bed boosted across 125–500 Hz throttle bands.",
         "color": "brown",
-        "filter": (
-            "equalizer=f=63:t=h:w=80:g=2,"
-            "equalizer=f=125:t=q:w=1.1:g=5,"
-            "equalizer=f=250:t=q:w=1.1:g=6,"
-            "equalizer=f=500:t=q:w=1.1:g=4,"
-            "equalizer=f=1000:t=q:w=1.1:g=1,"
-            "lowpass=f=4500,highpass=f=24"
-        ),
+        "lowpass": 4500,
+        "highpass": 24,
+        "width": 85,
+        "swell": 16,
+        "layers": {"sub": 48, "brown": 84, "pink": 52, "white": 8, "rain": 22, "fan": 32, "wind": 14},
+        "eq_db": [2, 5, 6, 4, 1, -2, -4, -6],
     },
     "mower": {
         "name": "2-Stroke / Mower",
         "desc": "Extra-dark low-end rumble blanket for heavy gas lawn equipment.",
         "color": "brown",
-        "filter": (
-            "equalizer=f=63:t=h:w=80:g=5,"
-            "equalizer=f=125:t=q:w=1.1:g=7,"
-            "equalizer=f=250:t=q:w=1.1:g=5,"
-            "equalizer=f=500:t=q:w=1.1:g=2,"
-            "lowpass=f=2400,highpass=f=24"
-        ),
+        "lowpass": 2400,
+        "highpass": 24,
+        "width": 80,
+        "swell": 14,
+        "layers": {"sub": 72, "brown": 92, "pink": 34, "white": 0, "rain": 10, "fan": 40, "wind": 12},
+        "eq_db": [5, 7, 5, 2, -2, -5, -7, -9],
     },
     "rain": {
         "name": "Rain Over Blower",
         "desc": "Pink + warm low-mid bed shaped like steady downpour.",
         "color": "pink",
-        "filter": (
-            "equalizer=f=125:t=q:w=1.1:g=4,"
-            "equalizer=f=250:t=q:w=1.1:g=4,"
-            "equalizer=f=2000:t=q:w=0.9:g=-2,"
-            "lowpass=f=6500,highpass=f=28"
-        ),
+        "lowpass": 6500,
+        "highpass": 28,
+        "width": 95,
+        "swell": 22,
+        "layers": {"sub": 35, "brown": 66, "pink": 26, "white": 6, "rain": 86, "fan": 18, "wind": 28},
+        "eq_db": [1, 4, 4, 2, 0, -1, 1, -2],
     },
     "cabin": {
         "name": "Jet Cabin ANC+",
         "desc": "Smooth airplane cabin + box-fan rumble cocoon.",
         "color": "brown",
-        "filter": (
-            "equalizer=f=125:t=q:w=1.0:g=4,"
-            "equalizer=f=250:t=q:w=1.0:g=3,"
-            "equalizer=f=400:t=q:w=1.0:g=2,"
-            "lowpass=f=1800,highpass=f=26"
-        ),
+        "lowpass": 1800,
+        "highpass": 26,
+        "width": 78,
+        "swell": 8,
+        "layers": {"sub": 45, "brown": 76, "pink": 42, "white": 6, "rain": 0, "fan": 74, "wind": 8},
+        "eq_db": [3, 4, 3, 1, -2, -4, -5, -7],
     },
     "brown": {
         "name": "Pure Brown",
         "desc": "Calibrated -6 dB/octave brown noise.",
         "color": "brown",
-        "filter": "highpass=f=24,lowpass=f=10000",
+        "lowpass": 10000,
+        "highpass": 24,
+        "width": 85,
+        "swell": 0,
+        "layers": {"sub": 0, "brown": 95, "pink": 0, "white": 0, "rain": 0, "fan": 0, "wind": 0},
+        "eq_db": [0, 0, 0, 0, 0, 0, 0, 0],
     },
     "pink": {
         "name": "Pure Pink",
         "desc": "Calibrated -3 dB/octave pink noise.",
         "color": "pink",
-        "filter": "highpass=f=24,lowpass=f=12000",
+        "lowpass": 12000,
+        "highpass": 24,
+        "width": 85,
+        "swell": 0,
+        "layers": {"sub": 0, "brown": 0, "pink": 90, "white": 0, "rain": 0, "fan": 0, "wind": 0},
+        "eq_db": [0, 0, 0, 0, 0, 0, 0, 0],
     },
     "white": {
         "name": "Soft White",
         "desc": "Full-spectrum white noise gently rolled off above 10 kHz.",
         "color": "white",
-        "filter": "highpass=f=24,lowpass=f=10000",
+        "lowpass": 10000,
+        "highpass": 24,
+        "width": 85,
+        "swell": 0,
+        "layers": {"sub": 0, "brown": 0, "pink": 0, "white": 82, "rain": 0, "fan": 0, "wind": 0},
+        "eq_db": [0, 0, 0, 0, 0, 0, 0, -2],
     },
     "voice": {
         "name": "Voice & Office",
         "desc": "Mid-band pink curtain targeting 250 Hz–2 kHz speech.",
         "color": "pink",
-        "filter": (
-            "equalizer=f=250:t=q:w=1.1:g=4,"
-            "equalizer=f=500:t=q:w=1.1:g=5,"
-            "equalizer=f=1000:t=q:w=1.1:g=4,"
-            "equalizer=f=2000:t=q:w=1.1:g=3,"
-            "lowpass=f=5500,highpass=f=40"
-        ),
+        "lowpass": 5500,
+        "highpass": 40,
+        "width": 82,
+        "swell": 6,
+        "layers": {"sub": 18, "brown": 54, "pink": 84, "white": 22, "rain": 16, "fan": 25, "wind": 0},
+        "eq_db": [-2, 1, 4, 5, 4, 3, -1, -4],
     },
 }
+
+
+def db_to_linear(db: float) -> float:
+    return math.pow(10.0, db / 20.0)
+
+
+def require_finite_float(value: Any, name: str) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError(f"Invalid numeric value for {name}: {value!r}")
+    f = float(value)
+    if not math.isfinite(f):
+        raise ValueError(f"{name} must be a finite number (got {value!r}).")
+    return f
+
+
+def resolve_safety_ceilings(limit_db: float = -3.0, rms_ceiling_db: float = -12.0) -> tuple[float, float]:
+    """Clamp peak and RMS safety ceilings and enforce RMS <= peak - 1.5 dB."""
+    peak_in = require_finite_float(limit_db, "--limit-db")
+    rms_in = require_finite_float(rms_ceiling_db, "--rms-ceiling")
+    clamped_peak = round(max(-18.0, min(-0.5, peak_in)), 2)
+    clamped_rms = round(max(-24.0, min(-3.0, rms_in)), 2)
+    if clamped_rms > clamped_peak - 1.5:
+        clamped_rms = round(max(-24.0, clamped_peak - 1.5), 2)
+    return clamped_peak, clamped_rms
+
+
+def atomic_write_text(path: Path, content: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=str(path.parent))
+    tmp_path = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(content)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp_path, path)
+    except Exception:
+        tmp_path.unlink(missing_ok=True)
+        raise
+
+
+def user_presets_dir() -> Path:
+    xdg = os.environ.get("XDG_CONFIG_HOME")
+    base = Path(xdg) if xdg else (Path.home() / ".config")
+    return base / "noise-shield" / "presets"
+
+
+def slugify_name(name: str) -> str:
+    slug = re.sub(r"[^a-z0-9_-]+", "-", name.strip().lower()).strip("-_")
+    return slug[:48] or "custom-preset"
 
 
 def find_web_root() -> Path:
@@ -120,20 +197,284 @@ def find_web_root() -> Path:
     )
 
 
-def build_ffplay_command(preset_key: str, vol: float, duration: int = 0) -> list[str]:
+def infer_noise_color(layers: dict[str, int], fallback: str = "brown") -> str:
+    brown_score = layers.get("sub", 0) * 1.1 + layers.get("brown", 0)
+    pink_score = layers.get("pink", 0) + layers.get("rain", 0) * 0.7 + layers.get("fan", 0) * 0.5
+    white_score = layers.get("white", 0) * 1.1
+    if max(brown_score, pink_score, white_score) <= 0:
+        return fallback
+    if brown_score >= pink_score and brown_score >= white_score:
+        return "brown"
+    if pink_score >= white_score:
+        return "pink"
+    return "white"
+
+
+def preset_to_json_dict(
+    preset_key: str = "blower",
+    *,
+    name: str | None = None,
+    eq_db: list[float] | None = None,
+    master: int = 58,
+    safety_mode: str = "safe",
+    limit_db: float | None = None,
+    rms_ceiling_db: float | None = None,
+) -> dict[str, Any]:
     if preset_key not in PRESETS:
         raise ValueError(f"Unknown preset '{preset_key}'. Choose from: {', '.join(PRESETS)}")
-    clamped_vol = max(0.01, min(1.0, float(vol)))
     p = PRESETS[preset_key]
-    # Generate two uncorrelated channels using distinct seeds via amerge
+    mode = safety_mode if safety_mode in SAFETY_MODES else "safe"
+    def_peak, def_rms = SAFETY_MODES[mode]
+    peak_db, rms_db = resolve_safety_ceilings(
+        def_peak if limit_db is None else limit_db,
+        def_rms if rms_ceiling_db is None else rms_ceiling_db,
+    )
+
+    bands = list(p["eq_db"]) if eq_db is None else list(eq_db)
+    if len(bands) != len(EQ_BANDS_HZ):
+        raise ValueError(f"EQ must have exactly {len(EQ_BANDS_HZ)} bands (got {len(bands)}).")
+    norm_bands = []
+    for idx, v in enumerate(bands):
+        fv = require_finite_float(v, f"eq[{idx}]")
+        norm_bands.append(max(-12, min(12, round(fv))))
+    bands = norm_bands
+
+    return {
+        "schema": PRESET_SCHEMA,
+        "version": VERSION,
+        "name": name or p["name"],
+        "preset_id": preset_key,
+        "color": p["color"],
+        "master": max(0, min(100, int(master))),
+        "width": int(p["width"]),
+        "swell": int(p["swell"]),
+        "highpass_hz": int(p["highpass"]),
+        "lowpass_hz": int(p["lowpass"]),
+        "safety": {
+            "mode": mode,
+            "peak_ceiling_db": round(peak_db, 2),
+            "rms_ceiling_db": round(rms_db, 2),
+        },
+        "layers": dict(p["layers"]),
+        "eq_bands_hz": list(EQ_BANDS_HZ),
+        "eq_db": bands,
+    }
+
+
+def validate_and_normalize_preset(data: Any) -> dict[str, Any]:
+    """Validate and normalize either full noise-shield-preset/v1 JSON or compact web mix JSON."""
+    if not isinstance(data, dict):
+        raise ValueError("Preset JSON root must be an object.")
+
+    # Support compact shareable mix format {p, m, w, s, l, e}
+    if "eq_db" not in data and "e" in data:
+        raw_eq = data.get("e")
+        raw_layers = data.get("l")
+        if not isinstance(raw_eq, list) or len(raw_eq) != len(EQ_BANDS_HZ):
+            raise ValueError(f"Compact preset 'e' must be a list of {len(EQ_BANDS_HZ)} EQ gains.")
+        layers_dict: dict[str, int] = {}
+        if raw_layers is not None:
+            if not isinstance(raw_layers, list) or len(raw_layers) != len(LAYER_KEYS):
+                raise ValueError(f"Compact preset 'l' must be a list of {len(LAYER_KEYS)} numeric layer levels.")
+            for k, v in zip(LAYER_KEYS, raw_layers):
+                fv = require_finite_float(v, f"l[{k}]")
+                layers_dict[k] = max(0, min(100, int(round(fv))))
+        else:
+            layers_dict = dict(PRESETS["blower"]["layers"])
+        data = {
+            "schema": PRESET_SCHEMA,
+            "name": str(data.get("name") or f"Imported ({data.get('p', 'custom')})"),
+            "preset_id": str(data.get("p") or "custom"),
+            "master": data.get("m", 58),
+            "width": data.get("w", 85),
+            "swell": data.get("s", 16),
+            "layers": layers_dict,
+            "eq_db": raw_eq,
+        }
+
+    schema = data.get("schema")
+    if schema is not None and schema != PRESET_SCHEMA:
+        raise ValueError(f"Unsupported preset schema '{schema}' (expected '{PRESET_SCHEMA}').")
+
+    raw_eq = data.get("eq_db")
+    if not isinstance(raw_eq, list) or len(raw_eq) != len(EQ_BANDS_HZ):
+        raise ValueError(f"'eq_db' must be a list of exactly {len(EQ_BANDS_HZ)} numeric dB values.")
+
+    eq_db: list[float] = []
+    for idx, val in enumerate(raw_eq):
+        if isinstance(val, bool) or not isinstance(val, (int, float)) or not math.isfinite(val):
+            raise ValueError(f"Invalid EQ value at band {idx} ({EQ_BANDS_HZ[idx]} Hz): {val!r}")
+        eq_db.append(round(max(-12.0, min(12.0, float(val))), 2))
+
+    raw_layers = data.get("layers", {})
+    if raw_layers is not None and not isinstance(raw_layers, dict):
+        raise ValueError("'layers' must be an object mapping layer names to 0..100 percentages.")
+    layers: dict[str, int] = {}
+    for k in LAYER_KEYS:
+        val = (raw_layers or {}).get(k, 0)
+        if isinstance(val, bool) or not isinstance(val, (int, float)) or not math.isfinite(val):
+            raise ValueError(f"Invalid layer level for '{k}': {val!r}")
+        layers[k] = max(0, min(100, int(round(float(val)))))
+    if sum(layers.values()) == 0:
+        layers = dict(PRESETS["blower"]["layers"])
+
+    def _num(key: str, default: float, lo: float, hi: float) -> float:
+        v = data.get(key, default)
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
+            raise ValueError(f"Invalid numeric field '{key}': {v!r}")
+        return max(lo, min(hi, float(v)))
+
+    safety_raw = data.get("safety") or {}
+    if not isinstance(safety_raw, dict):
+        raise ValueError("'safety' must be an object.")
+    safety_mode = str(safety_raw.get("mode", "safe")).lower()
+    if safety_mode not in SAFETY_MODES:
+        safety_mode = "safe"
+    def_peak, def_rms = SAFETY_MODES[safety_mode]
+    peak_db, rms_db = resolve_safety_ceilings(
+        safety_raw.get("peak_ceiling_db", def_peak),
+        safety_raw.get("rms_ceiling_db", def_rms),
+    )
+
+    color = str(data.get("color") or "").lower()
+    if color not in ("brown", "pink", "white"):
+        color = infer_noise_color(layers, "brown")
+
+    return {
+        "schema": PRESET_SCHEMA,
+        "version": str(data.get("version") or VERSION),
+        "name": str(data.get("name") or "Custom Mix").strip()[:64] or "Custom Mix",
+        "preset_id": str(data.get("preset_id") or "custom").strip()[:48] or "custom",
+        "color": color,
+        "master": int(round(_num("master", 58, 0, 100))),
+        "width": int(round(_num("width", 85, 0, 100))),
+        "swell": int(round(_num("swell", 16, 0, 40))),
+        "highpass_hz": int(round(_num("highpass_hz", 24, 15, 120))),
+        "lowpass_hz": int(round(_num("lowpass_hz", 8500, 500, 18000))),
+        "safety": {
+            "mode": safety_mode,
+            "peak_ceiling_db": peak_db,
+            "rms_ceiling_db": rms_db,
+        },
+        "layers": layers,
+        "eq_bands_hz": list(EQ_BANDS_HZ),
+        "eq_db": eq_db,
+    }
+
+
+def load_preset_file(path: Path) -> dict[str, Any]:
+    if not path.is_file():
+        raise FileNotFoundError(f"Preset file not found: {path}")
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    return validate_and_normalize_preset(raw)
+
+
+def load_user_presets() -> dict[str, dict[str, Any]]:
+    out: dict[str, dict[str, Any]] = {}
+    pdir = user_presets_dir()
+    if not pdir.is_dir():
+        return out
+    for fp in sorted(pdir.glob("*.json")):
+        try:
+            out[fp.stem] = load_preset_file(fp)
+        except Exception:
+            continue
+    return out
+
+
+def build_eq_filter_chain(
+    eq_db: list[float],
+    highpass_hz: int = 24,
+    lowpass_hz: int = 8500,
+) -> str:
+    parts: list[str] = []
+    for idx, (freq, gain) in enumerate(zip(EQ_BANDS_HZ, eq_db)):
+        g = round(max(-12.0, min(12.0, float(gain))), 2)
+        if abs(g) < 0.05:
+            continue
+        if idx == 0:
+            parts.append(f"equalizer=f={freq}:t=h:w=80:g={g:g}")
+        elif idx == len(EQ_BANDS_HZ) - 1:
+            parts.append(f"treble=f={freq}:g={g:g}")
+        else:
+            parts.append(f"equalizer=f={freq}:t=q:w=1.1:g={g:g}")
+    parts.append(f"highpass=f={int(highpass_hz)}")
+    parts.append(f"lowpass=f={int(lowpass_hz)}")
+    return ",".join(parts)
+
+
+def build_safety_filter_chain(
+    limit_db: float = -3.0,
+    rms_ceiling_db: float = -12.0,
+    rms_guard: bool = True,
+) -> str:
+    """Build ear-safe RMS compressor governor + brickwall peak limiter filter chain."""
+    clamped_peak_db, clamped_rms_db = resolve_safety_ceilings(limit_db, rms_ceiling_db)
+
+    peak_lin = max(0.0625, min(1.0, db_to_linear(clamped_peak_db)))
+    rms_lin = max(0.001, min(1.0, db_to_linear(clamped_rms_db)))
+
+    stages: list[str] = []
+    if rms_guard:
+        stages.append(
+            f"acompressor=threshold={rms_lin:.4f}:ratio=4:attack=25:release=250:makeup=1:link=maximum"
+        )
+    # level=false prevents alimiter auto-makeup from amplifying quiet masking audio
+    stages.append(f"alimiter=level=false:limit={peak_lin:.4f}:attack=3:release=80:asc=true")
+    return ",".join(stages)
+
+
+def resolve_preset_profile(preset_key: str | None = None, preset_file: Path | None = None) -> dict[str, Any]:
+    if preset_file is not None:
+        return load_preset_file(preset_file)
+    key = preset_key or "blower"
+    if key in PRESETS:
+        return preset_to_json_dict(key)
+    user_presets = load_user_presets()
+    if key in user_presets:
+        return user_presets[key]
+    raise ValueError(f"Unknown preset '{key}'. Choose from: {', '.join(list(PRESETS) + list(user_presets))}")
+
+
+def build_ffplay_command(
+    preset_key: str,
+    vol: float,
+    duration: int = 0,
+    *,
+    preset_data: dict[str, Any] | None = None,
+    limit_db: float | None = None,
+    rms_ceiling_db: float | None = None,
+    rms_guard: bool = True,
+) -> list[str]:
+    profile = (
+        validate_and_normalize_preset(preset_data)
+        if preset_data is not None
+        else resolve_preset_profile(preset_key)
+    )
+    vol_f = require_finite_float(vol, "--vol")
+    clamped_vol = max(0.01, min(1.0, vol_f))
+    eff_limit_db, eff_rms_db = resolve_safety_ceilings(
+        profile["safety"]["peak_ceiling_db"] if limit_db is None else limit_db,
+        profile["safety"]["rms_ceiling_db"] if rms_ceiling_db is None else rms_ceiling_db,
+    )
+
+    eq_chain = build_eq_filter_chain(
+        profile["eq_db"],
+        highpass_hz=profile["highpass_hz"],
+        lowpass_hz=profile["lowpass_hz"],
+    )
+    safety_chain = build_safety_filter_chain(
+        limit_db=eff_limit_db,
+        rms_ceiling_db=eff_rms_db,
+        rms_guard=rms_guard,
+    )
+
+    color = profile["color"]
+    dur_part = f":duration={int(duration)}" if duration > 0 else ""
     filter_complex = (
-        f"anoisesrc=color={p['color']}:amplitude={clamped_vol:.3f}:sample_rate=48000:seed=101"
-        + (f":duration={int(duration)}" if duration > 0 else "")
-        + "[l];"
-        f"anoisesrc=color={p['color']}:amplitude={clamped_vol:.3f}:sample_rate=48000:seed=709"
-        + (f":duration={int(duration)}" if duration > 0 else "")
-        + "[r];"
-        f"[l][r]amerge=inputs=2,{p['filter']},alimiter=limit=0.85:attack=5:release=120[out]"
+        f"anoisesrc=color={color}:amplitude={clamped_vol:.3f}:sample_rate=48000:seed=101{dur_part}[l];"
+        f"anoisesrc=color={color}:amplitude={clamped_vol:.3f}:sample_rate=48000:seed=709{dur_part}[r];"
+        f"[l][r]amerge=inputs=2,{eq_chain},{safety_chain}[out]"
     )
     return [
         "ffplay",
@@ -174,7 +515,61 @@ def cmd_web(port: int, open_browser: bool) -> int:
     return 0
 
 
-def cmd_play(preset: str, vol: float, duration: int) -> int:
+def cmd_play(
+    preset: str,
+    vol: float,
+    duration: int,
+    *,
+    preset_file: Path | None = None,
+    limit_db: float | None = None,
+    rms_ceiling_db: float | None = None,
+    rms_guard: bool = True,
+    dry_run: bool = False,
+    as_json: bool = False,
+) -> int:
+    try:
+        profile = resolve_preset_profile(preset, preset_file=preset_file)
+        vol_f = require_finite_float(vol, "--vol")
+        clamped_vol = max(0.01, min(1.0, vol_f))
+        eff_limit, eff_rms = resolve_safety_ceilings(
+            profile["safety"]["peak_ceiling_db"] if limit_db is None else limit_db,
+            profile["safety"]["rms_ceiling_db"] if rms_ceiling_db is None else rms_ceiling_db,
+        )
+        cmd = build_ffplay_command(
+            preset,
+            clamped_vol,
+            duration,
+            preset_data=profile,
+            limit_db=eff_limit,
+            rms_ceiling_db=eff_rms,
+            rms_guard=rms_guard,
+        )
+    except (FileNotFoundError, ValueError, json.JSONDecodeError) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+
+    if dry_run:
+        payload = {
+            "version": VERSION,
+            "dry_run": True,
+            "preset": profile,
+            "vol": clamped_vol,
+            "duration": int(duration),
+            "safety": {
+                "peak_ceiling_db": eff_limit,
+                "rms_ceiling_db": eff_rms,
+                "rms_guard": rms_guard,
+            },
+            "command": cmd,
+        }
+        if as_json:
+            print(json.dumps(payload, indent=2))
+        else:
+            print(f"[DRY-RUN] Noise Shield v{VERSION} — {profile['name']}")
+            print(f"  Safety Guard: peak<={eff_limit:.1f} dBFS, rms_guard={'on' if rms_guard else 'off'} ({eff_rms:.1f} dBFS)")
+            print(f"  Command:      {' '.join(cmd)}")
+        return 0
+
     if not shutil.which("ffplay"):
         print(
             "Error: 'ffplay' (from ffmpeg) was not found in PATH.\n"
@@ -182,10 +577,10 @@ def cmd_play(preset: str, vol: float, duration: int) -> int:
             file=sys.stderr,
         )
         return 1
-    cmd = build_ffplay_command(preset, vol, duration)
-    info = PRESETS[preset]
+
     dur_label = f"{duration}s" if duration > 0 else "continuous"
-    print(f"Noise Shield v{VERSION} — [{preset}] {info['name']} (vol={vol:.2f}, {dur_label})")
+    guard_label = f"peak<={eff_limit:.1f}dB rms<={eff_rms:.1f}dB" if rms_guard else f"peak<={eff_limit:.1f}dB"
+    print(f"Noise Shield v{VERSION} — [{profile['preset_id']}] {profile['name']} (vol={vol:.2f}, {dur_label}, {guard_label})")
     print("Press Ctrl+C to stop.")
     proc = subprocess.Popen(cmd)
 
@@ -198,10 +593,109 @@ def cmd_play(preset: str, vol: float, duration: int) -> int:
     return 0 if rc in (0, -2, -15, 130, 255) else rc
 
 
-def cmd_presets() -> int:
+def cmd_export(
+    preset: str,
+    *,
+    name: str | None = None,
+    eq_csv: str | None = None,
+    out_path: Path | None = None,
+    limit_db: float | None = None,
+    rms_ceiling_db: float | None = None,
+) -> int:
+    try:
+        eq_vals: list[float] | None = None
+        if eq_csv:
+            eq_vals = [float(x.strip()) for x in eq_csv.split(",") if x.strip() != ""]
+        if preset in PRESETS:
+            payload = preset_to_json_dict(
+                preset,
+                name=name,
+                eq_db=eq_vals,
+                limit_db=limit_db,
+                rms_ceiling_db=rms_ceiling_db,
+            )
+        else:
+            payload = resolve_preset_profile(preset)
+            if name:
+                payload["name"] = name
+            if eq_vals is not None:
+                payload["eq_db"] = eq_vals
+            if limit_db is not None:
+                payload["safety"]["peak_ceiling_db"] = limit_db
+            if rms_ceiling_db is not None:
+                payload["safety"]["rms_ceiling_db"] = rms_ceiling_db
+            payload = validate_and_normalize_preset(payload)
+    except (FileNotFoundError, ValueError, json.JSONDecodeError) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+
+    text = json.dumps(payload, indent=2) + "\n"
+    if out_path is not None:
+        atomic_write_text(out_path, text)
+        print(f"Exported preset '{payload['name']}' -> {out_path}")
+    else:
+        print(text, end="")
+    return 0
+
+
+def cmd_import(
+    file_path: Path,
+    *,
+    validate_only: bool = False,
+    save_name: str | None = None,
+    as_json: bool = False,
+) -> int:
+    try:
+        normalized = load_preset_file(file_path)
+    except (FileNotFoundError, ValueError, json.JSONDecodeError) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+
+    saved_to: Path | None = None
+    if not validate_only:
+        slug = slugify_name(save_name or normalized["name"])
+        if slug in PRESETS:
+            slug = f"custom-{slug}"
+        normalized["preset_id"] = slug
+        dest_dir = user_presets_dir()
+        saved_to = dest_dir / f"{slug}.json"
+        atomic_write_text(saved_to, json.dumps(normalized, indent=2) + "\n")
+
+    if as_json:
+        print(
+            json.dumps(
+                {
+                    "valid": True,
+                    "saved_to": str(saved_to) if saved_to else None,
+                    "preset": normalized,
+                },
+                indent=2,
+            )
+        )
+    else:
+        action = f"Saved as '{normalized['preset_id']}' ({saved_to})" if saved_to else "Valid preset"
+        print(f"{action}: {normalized['name']} | color={normalized['color']} | eq={normalized['eq_db']}")
+    return 0
+
+
+def cmd_presets(as_json: bool = False) -> int:
+    user_presets = load_user_presets()
+    if as_json:
+        out = {
+            "version": VERSION,
+            "builtin": {k: preset_to_json_dict(k) for k in PRESETS},
+            "imported": user_presets,
+        }
+        print(json.dumps(out, indent=2))
+        return 0
+
     print(f"Noise Shield v{VERSION} — Available Headless Presets:\n")
     for key, info in PRESETS.items():
-        print(f"  {key:<8}  {info['name']:<20}  {info['desc']}")
+        print(f"  {key:<12}  {info['name']:<20}  {info['desc']}")
+    if user_presets:
+        print("\nImported User Presets:\n")
+        for key, info in user_presets.items():
+            print(f"  {key:<12}  {info['name']:<20}  EQ={info['eq_db']} (color={info['color']})")
     return 0
 
 
@@ -210,7 +704,7 @@ def main(argv: list[str] | None = None) -> int:
         prog="noise-shield",
         description="Acoustic ANC headphone masker & leaf-blower blocker (Web UI + headless PipeWire/ffplay CLI).",
     )
-    parser.add_argument("--version", action="version", version=f"noise-shield {VERSION}")
+    parser.add_argument("--version", "-V", action="version", version=f"noise-shield {VERSION}")
     sub = parser.add_subparsers(dest="command")
 
     p_web = sub.add_parser("web", help="Serve and open the interactive Noise Shield Web Audio UI locally.")
@@ -220,9 +714,14 @@ def main(argv: list[str] | None = None) -> int:
     p_play = sub.add_parser("play", help="Play headless stereo masking audio directly via ffplay/PipeWire.")
     p_play.add_argument(
         "--preset",
-        choices=list(PRESETS.keys()),
         default="blower",
-        help="Acoustic masking profile (default: blower).",
+        help="Built-in or imported acoustic masking profile name (default: blower).",
+    )
+    p_play.add_argument(
+        "--preset-file",
+        type=Path,
+        default=None,
+        help="Play directly from an exported noise-shield JSON preset file.",
     )
     p_play.add_argument(
         "--vol",
@@ -236,8 +735,42 @@ def main(argv: list[str] | None = None) -> int:
         default=0,
         help="Optional duration in seconds (default: 0 = run until Ctrl+C).",
     )
+    p_play.add_argument(
+        "--limit-db",
+        type=float,
+        default=None,
+        help="Peak limiter ceiling in dBFS (-18.0 to -0.5, default: -3.0 or preset safety).",
+    )
+    p_play.add_argument(
+        "--rms-ceiling",
+        type=float,
+        default=None,
+        help="RMS safety compressor threshold in dBFS (-24.0 to -3.0, default: -12.0).",
+    )
+    p_play.add_argument(
+        "--no-rms-guard",
+        action="store_true",
+        help="Disable RMS compressor governor (true-peak brickwall limiter always stays active).",
+    )
+    p_play.add_argument("--dry-run", action="store_true", help="Print resolved filtergraph & safety guard without playing.")
+    p_play.add_argument("--json", action="store_true", help="Emit --dry-run output as JSON.")
 
-    sub.add_parser("presets", help="List available masking profiles.")
+    p_exp = sub.add_parser("export", help="Export a built-in or custom EQ profile as validated JSON.")
+    p_exp.add_argument("--preset", default="blower", help="Source preset name (default: blower).")
+    p_exp.add_argument("--name", default=None, help="Optional display name override.")
+    p_exp.add_argument("--eq", default=None, help="Comma-separated 8-band EQ gains in dB (63..8000 Hz).")
+    p_exp.add_argument("--limit-db", type=float, default=None, help="Peak limiter ceiling in dBFS.")
+    p_exp.add_argument("--rms-ceiling", type=float, default=None, help="RMS safety ceiling in dBFS.")
+    p_exp.add_argument("--out", type=Path, default=None, help="Output file path (default: stdout).")
+
+    p_imp = sub.add_parser("import", help="Validate and optionally save a JSON EQ/preset file.")
+    p_imp.add_argument("file", type=Path, help="Path to JSON preset file.")
+    p_imp.add_argument("--validate-only", action="store_true", help="Validate schema without saving to config dir.")
+    p_imp.add_argument("--save-name", default=None, help="Custom preset slug when saving.")
+    p_imp.add_argument("--json", action="store_true", help="Emit validation result as JSON.")
+
+    p_pre = sub.add_parser("presets", help="List available built-in and imported masking profiles.")
+    p_pre.add_argument("--json", action="store_true", help="Emit presets list as JSON.")
 
     args = parser.parse_args(argv)
     if args.command is None or args.command == "web":
@@ -245,9 +778,35 @@ def main(argv: list[str] | None = None) -> int:
         no_browser = getattr(args, "no_browser", False)
         return cmd_web(port, not no_browser)
     if args.command == "play":
-        return cmd_play(args.preset, args.vol, args.duration)
+        return cmd_play(
+            args.preset,
+            args.vol,
+            args.duration,
+            preset_file=args.preset_file,
+            limit_db=args.limit_db,
+            rms_ceiling_db=args.rms_ceiling,
+            rms_guard=not args.no_rms_guard,
+            dry_run=args.dry_run,
+            as_json=args.json,
+        )
+    if args.command == "export":
+        return cmd_export(
+            args.preset,
+            name=args.name,
+            eq_csv=args.eq,
+            out_path=args.out,
+            limit_db=args.limit_db,
+            rms_ceiling_db=args.rms_ceiling,
+        )
+    if args.command == "import":
+        return cmd_import(
+            args.file,
+            validate_only=args.validate_only,
+            save_name=args.save_name,
+            as_json=args.json,
+        )
     if args.command == "presets":
-        return cmd_presets()
+        return cmd_presets(as_json=args.json)
     return 0
 
 

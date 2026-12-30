@@ -173,6 +173,36 @@ input[type="range"].accent-a::-moz-range-thumb{background:var(--a);box-shadow:0 
 .sel:focus-visible{border-color:var(--c);outline:none}
 .timer-left{font:700 0.76rem/1 var(--mono);color:var(--a);min-width:56px;text-align:right;font-variant-numeric:tabular-nums}
 
+/* Ear-Safety Peak/RMS Limiter Guard bar */
+.safety-bar{
+  margin-top:12px;padding-top:12px;border-top:1px dashed rgba(0,229,255,0.16);
+  display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;
+}
+.safety-left{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.safety-pill{
+  display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px;border-radius:999px;
+  font:700 0.66rem/1 var(--mono);letter-spacing:0.09em;text-transform:uppercase;
+  background:rgba(0,255,136,0.08);border:1px solid rgba(0,255,136,0.42);color:var(--g);
+}
+.safety-pill.limiting{background:rgba(255,183,0,0.12);border-color:rgba(255,183,0,0.58);color:var(--a)}
+.safety-pill.rms-guard{background:rgba(0,229,255,0.12);border-color:rgba(0,229,255,0.58);color:var(--c)}
+.safety-meters{display:flex;align-items:center;gap:12px;flex-wrap:wrap;flex:1;justify-content:flex-end;min-width:240px}
+.meter-readout{font:700 0.69rem/1 var(--mono);color:var(--dim);font-variant-numeric:tabular-nums}
+.meter-readout b{color:var(--text)}
+.meter-track{
+  position:relative;width:150px;height:9px;border-radius:999px;overflow:hidden;
+  background:rgba(4,10,20,0.95);border:1px solid rgba(0,229,255,0.2);
+}
+.meter-rms-fill{
+  position:absolute;left:0;top:0;bottom:0;width:0%;
+  background:linear-gradient(90deg,var(--g) 0%,var(--c) 65%,var(--a) 88%,var(--r) 100%);
+  transition:width 60ms linear;
+}
+.meter-peak-tick{
+  position:absolute;top:0;bottom:0;width:2px;left:0%;background:#fff;
+  box-shadow:0 0 6px #fff;transition:left 50ms linear;
+}
+
 /* Spectrum visualizer */
 .viz-wrap{position:relative;width:100%;height:190px;background:#03070e;border-radius:8px;border:1px solid rgba(0,229,255,0.16);overflow:hidden}
 #specCanvas{display:block;width:100%;height:100%}
@@ -476,6 +506,27 @@ details.tips summary::-webkit-details-marker{display:none}
           </div>
         </div>
       </div>
+
+      <div class="safety-bar" aria-label="Real-time peak and RMS ear safety limiter guard">
+        <div class="safety-left">
+          <span class="safety-pill" id="safetyPill">GUARD: SAFE</span>
+          <label class="ctrl-lbl" for="safetyModeSelect">Ear Safety Ceiling</label>
+          <select id="safetyModeSelect" class="sel" style="height:28px;font-size:0.69rem" aria-label="Peak and RMS safety guard mode">
+            <option value="safe" selected>Safe (-3 dBTP / -12 dBFS RMS)</option>
+            <option value="strict">Strict (-6 dBTP / -16 dBFS RMS)</option>
+            <option value="relaxed">Relaxed (-1 dBTP / -9 dBFS RMS)</option>
+          </select>
+        </div>
+        <div class="safety-meters">
+          <span class="meter-readout">RMS <b id="rmsReadout">-&infin; dB</b></span>
+          <span class="meter-readout">PEAK <b id="peakReadout">-&infin; dB</b></span>
+          <span class="meter-readout">GR <b id="grReadout">0.0 dB</b></span>
+          <div class="meter-track" title="Real-time RMS bar and Peak hold indicator">
+            <div class="meter-rms-fill" id="meterRmsFill"></div>
+            <div class="meter-peak-tick" id="meterPeakTick"></div>
+          </div>
+        </div>
+      </div>
     </div>
   </section>
 
@@ -551,10 +602,13 @@ details.tips summary::-webkit-details-marker{display:none}
           <span>Highlighted <strong style="color:var(--a)">amber bands (125&ndash;500 Hz)</strong> target 2-stroke leaf-blower idle, throttle revving, and exhaust buzz.</span>
         </div>
 
-        <div class="layer-group-title spaced">Save Custom Mix (Local Browser Storage)</div>
+        <div class="layer-group-title spaced">Save Custom Mix &amp; JSON Preset Portable Export/Import</div>
         <div class="saved-row">
           <input id="saveNameInput" class="saved-input" type="text" maxlength="32" placeholder="e.g. Open Window Noon">
           <button type="button" class="btn-sm emerald" id="saveMixBtn">+ SAVE MIX</button>
+          <button type="button" class="btn-sm" id="exportJsonBtn" title="Download noise-shield-preset/v1 JSON compatible with Web UI &amp; CLI">EXPORT JSON</button>
+          <button type="button" class="btn-sm amber" id="importJsonBtn" title="Import an exported Noise Shield JSON preset file">IMPORT JSON</button>
+          <input id="importJsonInput" type="file" accept=".json,application/json" style="display:none">
         </div>
         <div class="saved-chips" id="savedChips"></div>
       </div>
@@ -631,7 +685,7 @@ details.tips summary::-webkit-details-marker{display:none}
   </details>
 
   <footer class="footer">
-    <span>NOISE SHIELD v1.0.0 &bull; 100% LOCAL WEB AUDIO DSP &bull; ZERO TRACKING / ZERO EXTERNAL ASSETS</span>
+    <span>NOISE SHIELD v1.1.0 &bull; 100% LOCAL WEB AUDIO DSP &bull; ZERO TRACKING / ZERO EXTERNAL ASSETS</span>
     <span><a href="https://github.com/aol-/noise-shield" target="_blank" rel="noopener">GITHUB SOURCE</a> &bull; GPL-3.0-OR-LATER</span>
   </footer>
 </div>
@@ -732,6 +786,12 @@ details.tips summary::-webkit-details-marker{display:none}
 
   const STORAGE_KEY = 'noise_shield_v1_state';
   const SAVED_KEY   = 'noise_shield_v1_saved';
+  const PRESET_SCHEMA = 'noise-shield-preset/v1';
+  const SAFETY_PROFILES = {
+    strict:  { peakDb: -6.0, rmsDb: -16.0, label: 'STRICT' },
+    safe:    { peakDb: -3.0, rmsDb: -12.0, label: 'SAFE' },
+    relaxed: { peakDb: -1.0, rmsDb: -9.0,  label: 'RELAXED' }
+  };
 
   const state = {
     playing: false,
@@ -740,11 +800,19 @@ details.tips summary::-webkit-details-marker{display:none}
     master: 58,
     width: 85,
     swell: 16,
+    safetyMode: 'safe',
     layers: { ...PRESETS[0].layers },
     eq: [...PRESETS[0].eq],
     timerMinutes: 0,
     timerEndsAt: 0
   };
+
+  // Real-time peak/RMS safety guard runtime tracking (runs on background-safe interval + RAF meters)
+  let safetyTrimValue = 1.0;
+  let highRmsSince = 0;
+  let timeDomainBuf = null;
+  let safetyGuardInterval = null;
+  let lastSafetyReadout = { rmsDb: -96, peakDb: -96, grDb: 0, trimDb: 0 };
 
   // Audio graph references
   let ctx = null;
@@ -793,7 +861,17 @@ details.tips summary::-webkit-details-marker{display:none}
   const zeroLayersBtn = document.getElementById('zeroLayersBtn');
   const saveNameInput = document.getElementById('saveNameInput');
   const saveMixBtn    = document.getElementById('saveMixBtn');
+  const exportJsonBtn = document.getElementById('exportJsonBtn');
+  const importJsonBtn = document.getElementById('importJsonBtn');
+  const importJsonInput = document.getElementById('importJsonInput');
   const savedChips    = document.getElementById('savedChips');
+  const safetyPill    = document.getElementById('safetyPill');
+  const safetyModeSelect = document.getElementById('safetyModeSelect');
+  const rmsReadout    = document.getElementById('rmsReadout');
+  const peakReadout   = document.getElementById('peakReadout');
+  const grReadout     = document.getElementById('grReadout');
+  const meterRmsFill  = document.getElementById('meterRmsFill');
+  const meterPeakTick = document.getElementById('meterPeakTick');
   const toastEl       = document.getElementById('toast');
 
   const layerSliders = {};
@@ -1097,6 +1175,28 @@ details.tips summary::-webkit-details-marker{display:none}
     const masterGain = ctx.createGain();
     masterGain.gain.value = 0.0001; // starts silent, fades in cleanly on Engage
 
+    // Real-time RMS safety auto-governor + post-master brickwall true-peak guard + soft clipper
+    const safetyTrimGain = ctx.createGain();
+    safetyTrimGain.gain.value = 1.0;
+
+    const prof = SAFETY_PROFILES[state.safetyMode] || SAFETY_PROFILES.safe;
+    const safetyGuard = ctx.createDynamicsCompressor();
+    safetyGuard.threshold.value = prof.peakDb;
+    safetyGuard.knee.value = 2;
+    safetyGuard.ratio.value = 20;
+    safetyGuard.attack.value = 0.001;
+    safetyGuard.release.value = 0.06;
+
+    const softClipper = ctx.createWaveShaper();
+    const clipCurve = new Float32Array(2048);
+    const clipCeil = Math.pow(10, prof.peakDb / 20);
+    for (let i = 0; i < clipCurve.length; i++) {
+      const x = (i * 2) / (clipCurve.length - 1) - 1;
+      clipCurve[i] = clipCeil * Math.tanh(x / Math.max(0.1, clipCeil));
+    }
+    softClipper.curve = clipCurve;
+    softClipper.oversample = '2x';
+
     const analyser = ctx.createAnalyser();
     analyser.fftSize = 4096;
     analyser.smoothingTimeConstant = 0.82;
@@ -1104,7 +1204,10 @@ details.tips summary::-webkit-details-marker{display:none}
     swellGain.connect(dcGuard);
     dcGuard.connect(limiter);
     limiter.connect(masterGain);
-    masterGain.connect(analyser);
+    masterGain.connect(safetyTrimGain);
+    safetyTrimGain.connect(safetyGuard);
+    safetyGuard.connect(softClipper);
+    softClipper.connect(analyser);
     analyser.connect(ctx.destination);
 
     // Helper for looping buffer source
@@ -1215,6 +1318,7 @@ details.tips summary::-webkit-details-marker{display:none}
 
     nodes = {
       layerGains, eqFilters, masterGain, analyser,
+      safetyTrimGain, safetyGuard, softClipper,
       mLL, mLR, mRL, mRR, swellGain, swellDepthGain
     };
 
@@ -1255,6 +1359,21 @@ details.tips summary::-webkit-details-marker{display:none}
     if (state.playing && !fadingOut) {
       const targetVol = state.muted ? 0.0001 : Math.max(0.0001, volCurve(state.master));
       nodes.masterGain.gain.setTargetAtTime(targetVol, now, 0.04);
+    }
+
+    // Sync ear-safety peak limiter ceiling & soft-clip ceiling
+    const prof = SAFETY_PROFILES[state.safetyMode] || SAFETY_PROFILES.safe;
+    if (nodes.safetyGuard) {
+      nodes.safetyGuard.threshold.setTargetAtTime(prof.peakDb, now, 0.02);
+    }
+    if (nodes.softClipper) {
+      const clipCurve = new Float32Array(2048);
+      const clipCeil = Math.pow(10, prof.peakDb / 20);
+      for (let i = 0; i < clipCurve.length; i++) {
+        const x = (i * 2) / (clipCurve.length - 1) - 1;
+        clipCurve[i] = clipCeil * Math.tanh(x / Math.max(0.1, clipCeil));
+      }
+      nodes.softClipper.curve = clipCurve;
     }
   }
 
@@ -1599,6 +1718,10 @@ details.tips summary::-webkit-details-marker{display:none}
     swellDepth.value = state.swell;
     swellDepthVal.textContent = `${state.swell}%`;
 
+    if (safetyModeSelect) {
+      safetyModeSelect.value = state.safetyMode in SAFETY_PROFILES ? state.safetyMode : 'safe';
+    }
+
     for (const def of LAYER_DEFS) {
       const v = state.layers[def.id] || 0;
       layerSliders[def.id].value = v;
@@ -1611,16 +1734,126 @@ details.tips summary::-webkit-details-marker{display:none}
     syncPresetHighlight();
   }
 
-  // Persistence & Shareable URL Hash
+  // Persistence, Shareable URL Hash & JSON Preset Export/Import
   function serializeMix() {
     return {
       p: state.presetId,
       m: state.master,
       w: state.width,
       s: state.swell,
+      g: state.safetyMode,
       l: LAYER_DEFS.map(d => state.layers[d.id] || 0),
       e: state.eq.slice()
     };
+  }
+
+  function buildPresetJsonObject(customName) {
+    const activePreset = PRESETS.find(x => x.id === state.presetId);
+    const prof = SAFETY_PROFILES[state.safetyMode] || SAFETY_PROFILES.safe;
+    const layersCopy = {};
+    for (const d of LAYER_DEFS) {
+      layersCopy[d.id] = Math.max(0, Math.min(100, Math.round(Number(state.layers[d.id]) || 0)));
+    }
+    return {
+      schema: PRESET_SCHEMA,
+      version: '1.1.0',
+      name: (customName || (activePreset ? activePreset.name : 'Custom Mix')).trim(),
+      preset_id: state.presetId || 'custom',
+      master: state.master,
+      width: state.width,
+      swell: state.swell,
+      safety: {
+        mode: state.safetyMode,
+        peak_ceiling_db: prof.peakDb,
+        rms_ceiling_db: prof.rmsDb
+      },
+      layers: layersCopy,
+      eq_bands_hz: EQ_BANDS.map(b => b.freq),
+      eq_db: state.eq.slice()
+    };
+  }
+
+  function exportPresetJson() {
+    const nameInput = (saveNameInput && saveNameInput.value || '').trim();
+    const obj = buildPresetJsonObject(nameInput);
+    const slug = obj.name.toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '') || 'custom-mix';
+    const blob = new Blob([JSON.stringify(obj, null, 2) + '\n'], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${slug}.noise-shield.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    showToast(`Exported "${obj.name}" JSON preset`);
+  }
+
+  function importPresetJson(rawText) {
+    let parsed;
+    try {
+      parsed = JSON.parse(rawText);
+    } catch (_) {
+      showToast('Import failed: invalid JSON syntax');
+      return false;
+    }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      showToast('Import failed: preset JSON must be an object');
+      return false;
+    }
+    // Support both full noise-shield-preset/v1 schema and compact serialized mix
+    if (parsed.schema && parsed.schema !== PRESET_SCHEMA) {
+      showToast(`Import failed: unsupported schema "${parsed.schema}"`);
+      return false;
+    }
+    if (Array.isArray(parsed.eq_db)) {
+      if (parsed.eq_db.length !== EQ_BANDS.length) {
+        showToast(`Import failed: eq_db must contain ${EQ_BANDS.length} bands`);
+        return false;
+      }
+      state.eq = parsed.eq_db.map(v => {
+        const n = Number(v);
+        return Number.isFinite(n) ? Math.max(-12, Math.min(12, Math.round(n))) : 0;
+      });
+      if (parsed.layers && typeof parsed.layers === 'object') {
+        for (const d of LAYER_DEFS) {
+          if (parsed.layers[d.id] !== undefined) {
+            const lv = Number(parsed.layers[d.id]);
+            if (Number.isFinite(lv)) state.layers[d.id] = Math.max(0, Math.min(100, Math.round(lv)));
+          }
+        }
+      }
+      if (typeof parsed.master === 'number' && Number.isFinite(parsed.master)) {
+        state.master = Math.max(0, Math.min(100, Math.round(parsed.master)));
+      }
+      if (typeof parsed.width === 'number' && Number.isFinite(parsed.width)) {
+        state.width = Math.max(0, Math.min(100, Math.round(parsed.width)));
+      }
+      if (typeof parsed.swell === 'number' && Number.isFinite(parsed.swell)) {
+        state.swell = Math.max(0, Math.min(40, Math.round(parsed.swell)));
+      }
+      if (parsed.safety && typeof parsed.safety === 'object' && parsed.safety.mode in SAFETY_PROFILES) {
+        state.safetyMode = parsed.safety.mode;
+      }
+      state.presetId = typeof parsed.preset_id === 'string' && PRESETS.some(p => p.id === parsed.preset_id)
+        ? parsed.preset_id : 'custom';
+      syncAllControlsUI();
+      applyAllAudioParams();
+      persistState();
+      updateMediaMetadata();
+      showToast(`Imported "${parsed.name || 'JSON Preset'}"`);
+      return true;
+    }
+    if (applySerializedMix(parsed)) {
+      syncAllControlsUI();
+      applyAllAudioParams();
+      persistState();
+      updateMediaMetadata();
+      showToast('Imported compact Noise Shield mix');
+      return true;
+    }
+    showToast('Import failed: missing eq_db or mix fields');
+    return false;
   }
 
   function applySerializedMix(obj) {
@@ -1628,6 +1861,7 @@ details.tips summary::-webkit-details-marker{display:none}
     if (typeof obj.m === 'number') state.master = Math.max(0, Math.min(100, Math.round(obj.m)));
     if (typeof obj.w === 'number') state.width  = Math.max(0, Math.min(100, Math.round(obj.w)));
     if (typeof obj.s === 'number') state.swell  = Math.max(0, Math.min(40,  Math.round(obj.s)));
+    if (typeof obj.g === 'string' && obj.g in SAFETY_PROFILES) state.safetyMode = obj.g;
     if (Array.isArray(obj.l) && obj.l.length === LAYER_DEFS.length) {
       LAYER_DEFS.forEach((d, idx) => {
         state.layers[d.id] = Math.max(0, Math.min(100, Math.round(Number(obj.l[idx]) || 0)));
@@ -1780,8 +2014,102 @@ details.tips summary::-webkit-details-marker{display:none}
     return out;
   }
 
+  function evaluateSafetyGovernor() {
+    const prof = SAFETY_PROFILES[state.safetyMode] || SAFETY_PROFILES.safe;
+    if (!ctx || !nodes || !nodes.analyser || !state.playing || state.muted) {
+      safetyTrimValue = 1.0;
+      highRmsSince = 0;
+      lastSafetyReadout = { rmsDb: -96, peakDb: -96, grDb: 0, trimDb: 0 };
+      if (ctx && nodes && nodes.safetyTrimGain) {
+        nodes.safetyTrimGain.gain.setTargetAtTime(1.0, ctx.currentTime, 0.15);
+      }
+      return lastSafetyReadout;
+    }
+
+    if (!timeDomainBuf || timeDomainBuf.length !== nodes.analyser.fftSize) {
+      timeDomainBuf = new Float32Array(nodes.analyser.fftSize);
+    }
+    nodes.analyser.getFloatTimeDomainData(timeDomainBuf);
+
+    let sumSq = 0;
+    let peakLin = 0;
+    for (let i = 0; i < timeDomainBuf.length; i++) {
+      const s = timeDomainBuf[i];
+      const a = Math.abs(s);
+      if (a > peakLin) peakLin = a;
+      sumSq += s * s;
+    }
+    const rmsLin = Math.sqrt(sumSq / timeDomainBuf.length);
+    const rmsDb = rmsLin > 1e-6 ? 20 * Math.log10(rmsLin) : -96;
+    const peakDb = peakLin > 1e-6 ? 20 * Math.log10(peakLin) : -96;
+    const grDb = nodes.safetyGuard ? Math.min(0, nodes.safetyGuard.reduction || 0) : 0;
+
+    // Real-time sustained RMS auto-governor keeps long-session headphone loudness ear-safe even in background tabs
+    const nowMs = performance.now();
+    if (rmsDb > prof.rmsDb) {
+      if (!highRmsSince) highRmsSince = nowMs;
+      if (nowMs - highRmsSince > 280) {
+        const excessDb = rmsDb - prof.rmsDb;
+        const stepDown = Math.pow(10, -Math.min(0.45, excessDb * 0.10) / 20);
+        safetyTrimValue = Math.max(0.18, safetyTrimValue * stepDown);
+        nodes.safetyTrimGain.gain.setTargetAtTime(safetyTrimValue, ctx.currentTime, 0.12);
+      }
+    } else {
+      highRmsSince = 0;
+      if (rmsDb < prof.rmsDb - 1.5 && safetyTrimValue < 1.0) {
+        safetyTrimValue = Math.min(1.0, safetyTrimValue * 1.012);
+        nodes.safetyTrimGain.gain.setTargetAtTime(safetyTrimValue, ctx.currentTime, 0.25);
+      }
+    }
+
+    const trimDb = safetyTrimValue < 0.995 ? 20 * Math.log10(safetyTrimValue) : 0;
+    lastSafetyReadout = { rmsDb, peakDb, grDb, trimDb };
+    return lastSafetyReadout;
+  }
+
+  function updateSafetyMeters() {
+    const prof = SAFETY_PROFILES[state.safetyMode] || SAFETY_PROFILES.safe;
+    const m = evaluateSafetyGovernor();
+    if (!ctx || !nodes || !nodes.analyser || !state.playing || state.muted) {
+      rmsReadout.textContent = '-∞ dB';
+      peakReadout.textContent = '-∞ dB';
+      grReadout.textContent = '0.0 dB';
+      meterRmsFill.style.width = '0%';
+      meterPeakTick.style.left = '0%';
+      safetyPill.textContent = `GUARD: ${prof.label}`;
+      safetyPill.classList.remove('limiting', 'rms-guard');
+      return;
+    }
+
+    const { rmsDb, peakDb, grDb, trimDb } = m;
+    const totalGrDb = grDb + trimDb;
+
+    rmsReadout.textContent = rmsDb <= -90 ? '-∞ dB' : `${rmsDb.toFixed(1)} dB`;
+    peakReadout.textContent = peakDb <= -90 ? '-∞ dB' : `${peakDb.toFixed(1)} dB`;
+    grReadout.textContent = `${totalGrDb.toFixed(1)} dB`;
+
+    const rmsPct = Math.max(0, Math.min(100, ((rmsDb + 48) / 48) * 100));
+    const peakPct = Math.max(0, Math.min(99, ((peakDb + 48) / 48) * 100));
+    meterRmsFill.style.width = `${rmsPct.toFixed(1)}%`;
+    meterPeakTick.style.left = `${peakPct.toFixed(1)}%`;
+
+    if (grDb <= -0.6) {
+      safetyPill.textContent = `LIMITING ${grDb.toFixed(1)} dB`;
+      safetyPill.classList.add('limiting');
+      safetyPill.classList.remove('rms-guard');
+    } else if (trimDb <= -0.6) {
+      safetyPill.textContent = `RMS GUARD ${trimDb.toFixed(1)} dB`;
+      safetyPill.classList.add('rms-guard');
+      safetyPill.classList.remove('limiting');
+    } else {
+      safetyPill.textContent = `GUARD: ${prof.label}`;
+      safetyPill.classList.remove('limiting', 'rms-guard');
+    }
+  }
+
   function drawSpectrum() {
     requestAnimationFrame(drawSpectrum);
+    updateSafetyMeters();
     const rect = specCanvas.parentElement.getBoundingClientRect();
     const W = rect.width;
     const H = rect.height;
@@ -1975,6 +2303,35 @@ details.tips summary::-webkit-details-marker{display:none}
     }
   });
 
+  safetyModeSelect.addEventListener('change', () => {
+    const mode = safetyModeSelect.value;
+    state.safetyMode = mode in SAFETY_PROFILES ? mode : 'safe';
+    safetyTrimValue = 1.0;
+    highRmsSince = 0;
+    if (ctx && nodes && nodes.safetyTrimGain) {
+      nodes.safetyTrimGain.gain.setTargetAtTime(1.0, ctx.currentTime, 0.08);
+    }
+    applyAllAudioParams();
+    persistState();
+    const prof = SAFETY_PROFILES[state.safetyMode];
+    showToast(`Safety Guard: ${prof.label} (${prof.peakDb} dBTP / ${prof.rmsDb} dBFS RMS)`);
+  });
+
+  exportJsonBtn.addEventListener('click', exportPresetJson);
+  importJsonBtn.addEventListener('click', () => importJsonInput.click());
+  importJsonInput.addEventListener('change', async (e) => {
+    const file = e.target.files && e.target.files[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      importPresetJson(text);
+    } catch (_) {
+      showToast('Import failed: could not read file');
+    } finally {
+      importJsonInput.value = '';
+    }
+  });
+
   flatEqBtn.addEventListener('click', () => {
     state.eq = EQ_BANDS.map(() => 0);
     state.presetId = 'custom';
@@ -2061,6 +2418,9 @@ details.tips summary::-webkit-details-marker{display:none}
   syncTransportUI();
   updateTimerDisplay();
   renderSavedMixes();
+  safetyGuardInterval = setInterval(() => {
+    if (state.playing && !state.muted) evaluateSafetyGovernor();
+  }, 150);
   requestAnimationFrame(drawSpectrum);
 })();
 </script>
